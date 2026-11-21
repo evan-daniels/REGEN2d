@@ -87,6 +87,17 @@ void CENTPACK::time_step_2d(const doublearray3d& un, const doublearray1d& dx_cel
 				u_vector(l) = un(j,k,l);
 		
 			spectral_radii(u_vector, parameters, rx, ry);
+
+			// NEW (2026-11-20): electron pressure on (L = 9): n s_e is also carried by the Hall velocity -d_i J/n
+			// (docs/pe_design.md 5); J in-plane from centred differences of the cell Bz
+			if (L > 8)
+			{
+				double di = parameters(3), r = std::max(un(j,k,0), 0.1);
+				double Jx =  (un(j,k+1,6) - un(j,k-1,6))/(2.0*dy_cell(k));
+				double Jy = -(un(j+1,k,6) - un(j-1,k,6))/(2.0*dx_cell(j));
+				rx = std::max(rx, fabs(un(j,k,1)/un(j,k,0) - di*Jx/r));
+				ry = std::max(ry, fabs(un(j,k,2)/un(j,k,0) - di*Jy/r));
+			}
 		
 			if (rx > r_maxx)
 				r_maxx = rx;

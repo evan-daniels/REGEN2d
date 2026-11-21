@@ -175,7 +175,7 @@ expected but not guaranteed. The diagnostics report min p_i and min p_e alongsid
 
    The Hall flux is upwinded on the reconstructed s_e, where s_e,L/R = (n s_e)_L/R / n_L/R from u_E/u_W and u_N/u_S:
 
-        F^H = −d_i [ J_n ½(s_L + s_R) − ½|J_n|(s_R − s_L) ]
+        F^H = −d_i [ J_n ½(s_L + s_R) + ½|J_n|(s_R − s_L) ]   (= −d_i J_n s_upwind, upwind for the velocity −d_i J_n)
 
    Its dissipation is proportional to the jump in s_e, not in n s_e, so it is zero when s_e is uniform.
 
@@ -284,7 +284,7 @@ All edits follow ORIGINAL/NEW (the original code is kept commented). No README o
 | `src/core/time_step_2d.cc` | Hall-advection speed when pe is on (§5) |
 | `src/physics/boundary_conditions.cc` | wall parity for L == 9 (component 8 even) |
 | `src/physics/initial_conditions.cc` | p_e split for problems 0–3; new problem 4 (battery) and problem 5 (oblique wave) |
-| `src/core/centpack_2d_SD2.cc` | L / Te_Ti consistency check; min p_i and min p_e diagnostics; energy_log extra column only when pe is on |
+| `src/core/centpack_2d_SD2.cc` | initial p_e split; W_e = Σ p_e/(γ−1) dA in a separate `pe_log.txt` when L = 9 (energy_log.txt is unchanged). The L / Te_Ti check and the min p_i / min p_e line (`PE`) are in `evolution_inertia.cc` |
 | `src/physics/writeout.cc` | `pe_files` output when L == 9 |
 | `include/centpack_2d_SD2.h` | declarations and the C_flux_em signature |
 | `samples/input_gem_1x_pe`, `input_battery`, `input_barotropic`, `input_oblique` (new) | inputs for §7 |

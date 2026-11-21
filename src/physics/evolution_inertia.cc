@@ -95,8 +95,22 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         }
         told = true;
     }
-    // NEW (2026-11-06): Formulation B with the conservative fluid energy is the d_e > 0 scheme
-    const bool   efb    = (de > 0.0);
+    // NEW (2026-11-20): electron pressure (docs/pe_design.md). Te_Ti = parameters(10) > 0 switches it on and needs
+    //   L = 9 (un(:,:,8) = n s_e, s_e = p_e/n^gamma); f_e = parameters(11) (default 1) = share of eta, eta_H heating to
+    //   electrons. Off (Te_Ti = 0, L = 8) every operation is the v0.1 one.
+    const double Te_Ti  = (n_par > 10) ? parameters(10) : 0.0;
+    const double f_e    = (n_par > 11) ? parameters(11) : 1.0;
+    const bool   pe_on  = (Te_Ti > 0.0);
+    if ((pe_on && L != 9) || (!pe_on && L != 8))
+    {
+        if (id == 0) printf("IHMHD2d: L = %ld with Te_Ti = %g; electron pressure needs L = 9 exactly when Te_Ti > 0\n", L, Te_Ti);
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+    // ORIGINAL (pre-2026-11-20):
+    // // NEW (2026-11-06): Formulation B with the conservative fluid energy is the d_e > 0 scheme
+    // const bool   efb    = (de > 0.0);
+    // NEW (2026-11-20): Formulation B also carries electron pressure at d_e = 0
+    const bool   efb    = (de > 0.0) || pe_on;
     doublearray3d* efb_edge = 0;   // edge E* export from C_flux_em, set during Formulation B sub-steps
     const int    hz_x   = walls ? HZ_NEU : HZ_PER;           // Helmholtz kind per component
     const int    hz_y   = walls ? HZ_DIR : HZ_PER;
@@ -105,8 +119,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     const double cfl_em = .2;
 
     // Fluid components updated by the central scheme (B = 4,5,6 excluded)
-    const int n_fluid = 5;
-    const int fluid_comp[n_fluid] = {0, 1, 2, 3, 7};
+    // ORIGINAL (pre-2026-11-20):
+    // const int n_fluid = 5;
+    // const int fluid_comp[n_fluid] = {0, 1, 2, 3, 7};
+    // NEW (2026-11-20): + n s_e (component 8) with electron pressure on
+    const int n_fluid = pe_on ? 6 : 5;
+    const int fluid_comp[6] = {0, 1, 2, 3, 7, 8};
 
     // ---------- fluid arrays ----------
     doublearray3d u_N(J+4,K+4,L), u_S(J+4,K+4,L), u_E(J+4,K+4,L), u_W(J+4,K+4,L);
@@ -173,6 +191,27 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         if (id == 0) printf("INERTIA2d: electron inertia on, d_e = %g (d_e/dx = %.2f)\n", de, de/hx);
     }
 
+    // NEW (2026-11-20): electron-pressure edge field (frozen with rho, v during an EM half step), face J and rates
+    static doublearray3d *Epe = 0;
+    static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
+    const double gam_e = parameters(0);
+    if (pe_on && Epe == 0)
+    {
+        double dev = 0.0;
+        for (j = 2; j < J+2; j++) dev = std::max(dev, std::fabs(dx_cell(j) - dx_cell(2)));
+        for (k = 2; k < K+2; k++) dev = std::max(dev, std::fabs(dy_cell(k) - dy_cell(2)));
+        if (dev > 1e-12*std::min(dx_cell(2), dy_cell(2)))
+        {
+            if (id == 0) printf("IHMHD2d: electron pressure needs a uniform mesh\n");
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
+        Epe = new doublearray3d(J+4,K+4,3);
+        PJx = new doublearray2d(J+4,K+4); PJy = new doublearray2d(J+4,K+4);
+        Prs = new doublearray2d(J+4,K+4); Pre = new doublearray2d(J+4,K+4); eQe = new doublearray2d(J+4,K+4);
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eQe)(j,k) = 0.0;
+        if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
+    }
+
     // ------------------------------------------------------------------------
     // J = curl B on the interior; ghosts filled by y-boundary (periodic or wall) / MPI-x exchange
     // ------------------------------------------------------------------------
@@ -208,6 +247,8 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     v_W(j,k,l) = u_W(j,k,l+1)/u_W(j,k,0);
                 }
             }
+        // NEW (2026-11-20): E_pe from the cell n, n s_e at the freeze time
+        if (pe_on) pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
     };
 
     // ------------------------------------------------------------------------
@@ -241,7 +282,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         diss(2) += w*dt_em*lor;
 
         // NEW (2026-10-31): d_e = 0 keeps the original calls unchanged (bit-identical to MHD2d)
-        if (de == 0.0)
+        // ORIGINAL (pre-2026-11-20):
+        // if (de == 0.0)
+        // NEW (2026-11-20): d_e = 0 with electron pressure takes the branch below the original one
+        if (de == 0.0 && !pe_on)
         {
         reconstruction_em(un, Jc, B1_xf, B2_yf, B_N, B_S, B_E, B_W,
                           J_N, J_S, J_E, J_W,
@@ -256,6 +300,20 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                   // eta_H > 0.0 ? &E_hyper : 0, c_whistler);
                   // NEW (2026-11-06): c_whistler removed (0 = the value of every CentPackL reference and paper run)
                   eta_H > 0.0 ? &E_hyper : 0, 0.0);
+        }
+        // NEW (2026-11-20): d_e = 0, electron pressure on: the original operations plus E_pe and the edge export
+        else if (de == 0.0)
+        {
+        reconstruction_em(un, Jc, B1_xf, B2_yf, B_N, B_S, B_E, B_W,
+                          J_N, J_S, J_E, J_W,
+                          dx_cell, dx_interface, dy_cell, dy_interface, alpha);
+        electric_field(rho_N, rho_S, rho_E, rho_W, v_N, v_S, v_E, v_W,
+                       B_N, B_S, B_E, B_W, J_N, J_S, J_E, J_W,
+                       E_N, E_S, E_E, E_W, di, eta);
+        C_flux_em(rho_N, rho_S, rho_E, rho_W, B_N, B_S, B_E, B_W,
+                  E_N, E_S, E_E, E_W, lambda_em, mu_em,
+                  dx_interface, dy_interface, di, Cx_em, Cy_em, Cz_em, walls ? 1 : 0, s_B, s_Bz,
+                  eta_H > 0.0 ? &E_hyper : 0, 0.0, 0.0, 0.0, efb_edge, Epe);
         }
         else
         {
@@ -287,7 +345,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                       // ORIGINAL (pre-2026-11-06):
                       // eta_H > 0.0 ? &E_hyper : 0, c_whistler);
                       // NEW (2026-11-06): capped whistler upwind (c_whistler_inertia); edge E* exported for Formulation B
-                      eta_H > 0.0 ? &E_hyper : 0, 0.0, c_wi, de, efb_edge);
+                      // ORIGINAL (pre-2026-11-20):
+                      // eta_H > 0.0 ? &E_hyper : 0, 0.0, c_wi, de, efb_edge);
+                      // NEW (2026-11-20): + E_pe (null when electron pressure is off)
+                      eta_H > 0.0 ? &E_hyper : 0, 0.0, c_wi, de, efb_edge, pe_on ? Epe : 0);
         }
     };
 
@@ -477,6 +538,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     double d = efb_divS(*eBs, *eE, j, k);
                     if (de > 0.0) d += 0.5*de*de*efb_divG(*eBd, *eBs, j, k);
                     (*eDiv)(j,k) += BW[s]*d;
+                    // NEW (2026-11-20): electron heating (eta, eta_H) from the stage field, design 3
+                    if (pe_on)
+                        (*eQe)(j,k) += BW[s]*dt_em*f_e*pe_heat_cell(*eBs, eta, eta_H, dx_cell(2), dy_cell(2), j, k);
                     if (efb_log)
                     {
                         (*eJE)(j,k) += BW[s]*efb_JE(*eBs, *eE, j, k);
@@ -705,6 +769,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                               boundary_conditions(un, parameters, id, p); };
     auto efb_apply = [&]() {
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eQ)(j,k)); (*eQ)(j,k) = 0.0; }
+        // NEW (2026-11-20): electron entropy source (gamma-1) n^{1-gamma} Q_e
+        if (pe_on)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+            { un(j,k,8) += (gam_p - 1.0)*pow(un(j,k,0), 1.0 - gam_p)*(*eQe)(j,k); (*eQe)(j,k) = 0.0; }
         boundary_conditions(un, parameters, id, p); };
     // electron-inertia stress -div T_e, T_e = d_e^2 (J J - 1/2 |J|^2 I), compact J (C^T B) averaged to the fluid
     // faces; B is frozen in the fluid step, so one evaluation serves both Heun stages (x dt_fluid)
@@ -754,6 +822,14 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         efl_rhs(Pc, Pl);
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
         { Ekeep(j,k) = ef_c(j,k); Et0(j,k) = Pc(j,k) + Pl(j,k); }
+        // NEW (2026-11-20): Hall flux of n s_e and the electron enthalpy flux of e_f (B frozen: one face J per step)
+        if (pe_on)
+        {
+            pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
+            pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+            { C0(j,k,8) += dt_fluid*(*Prs)(j,k); Et0(j,k) += (*Pre)(j,k); }
+        }
     }
     for (int n = 0; n < n_fluid; n++)
     {
@@ -772,6 +848,13 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     {
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) for (l = 0; l < 3; l++) C1(j,k,l+1) += (*eDm)(j,k,l);
         efl_rhs(Pc, Pl);
+        // NEW (2026-11-20): electron Hall and enthalpy fluxes at the stage-1 state
+        if (pe_on)
+        {
+            pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+            { C1(j,k,8) += dt_fluid*(*Prs)(j,k); Pc(j,k) += (*Pre)(j,k); }
+        }
     }
     for (int n = 0; n < n_fluid; n++)
     {
@@ -798,6 +881,26 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         static double t_e = 0.0; t_e += dt_fluid;
         if (id == 0) printf("EFB t %.5f Q %+.9e JE %+.9e RRK %+.9e\n", t_e, g[0], g[1], g[2]);
         efb_sQ = efb_sJE = efb_sR = 0.0;
+    }
+
+    // NEW (2026-11-20): electron pressure diagnostics per fluid step: min p_i, min p_e (abort if p_i < 0)
+    if (pe_on)
+    {
+        double mn[2] = {1.0e300, 1.0e300}, g[2];
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            double r = un(j,k,0), pe = un(j,k,8)*pow(r, gam_p - 1.0);
+            double pt = (gam_p - 1.0)*ef_c(j,k) - (gam_p - 1.0)*0.5*(un(j,k,1)*un(j,k,1) + un(j,k,2)*un(j,k,2) + un(j,k,3)*un(j,k,3))/r;
+            mn[0] = std::min(mn[0], pt - pe); mn[1] = std::min(mn[1], pe);
+        }
+        MPI_Allreduce(mn, g, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+        static double t_pe = 0.0; t_pe += dt_fluid;
+        if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
+        if (g[0] < 0.0)
+        {
+            if (id == 0) printf("IHMHD2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
     }
 
     // NEW (2026-11-06): EDRIFT=1 (environment): total energy sum e_f + 1/2 <B, B'> per fluid step (B' = B at d_e = 0);

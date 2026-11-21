@@ -52,8 +52,12 @@ void CENTPACK::C_flux_em(
     // const doublearray3d* E_hyper, const double& c_whistler)
     // NEW (2026-11-06): c_whistler is ignored (removed option, kept in the signature); c_wi = c_whistler_inertia
     // (used only when de > 0); Eedge, if given, receives the edge E* (Ez nodes, Ey x-faces, Ex y-faces)
+    // ORIGINAL (pre-2026-11-20):
+    // const doublearray3d* E_hyper, const double& c_whistler,
+    // const double& c_wi, const double& de, doublearray3d* Eedge)
+    // NEW (2026-11-20): E_pe, if given, is the electron-pressure edge field (Ex y-faces, Ey x-faces), added like E_hyper
     const doublearray3d* E_hyper, const double& c_whistler,
-    const double& c_wi, const double& de, doublearray3d* Eedge)
+    const double& c_wi, const double& de, doublearray3d* Eedge, const doublearray3d* E_pe)
 
 {
 
@@ -170,6 +174,17 @@ void CENTPACK::C_flux_em(
         for (k = 1; k < K+2; k++)
             for (j = 1; j < J+3; j++)
                 Gy_yf(j,k) -= (*E_hyper)(j,k,0);
+    }
+
+    // NEW (2026-11-20): electron-pressure Ey (x-faces) and Ex (y-faces), before the wall zeroing
+    if (E_pe)
+    {
+        for (k = 1; k < K+3; k++)
+            for (j = 1; j < J+2; j++)
+                Fx_xf(j,k) += (*E_pe)(j,k,1);
+        for (k = 1; k < K+2; k++)
+            for (j = 1; j < J+3; j++)
+                Gy_yf(j,k) -= (*E_pe)(j,k,0);
     }
 
     // Conducting walls: Ex = 0 on the wall y-faces (bottom k = 1, top k = K+1)
