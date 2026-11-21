@@ -21,7 +21,10 @@ for d in v01 new new12; do
   b=$T/../IHMHD2d; [ $d = v01 ] && b=$T/IHMHD2d_v01
   (cd "$R/$d" && EDRIFT=1 mpirun -np "$NP" "$b" < /dev/null > run.log 2>&1)
 done
-canon() { grep -oE 'dt=[0-9]\.[0-9]{16}e[+-][0-9]{2}([^0-9]|$)' "$1" | grep -oE 'dt=[0-9.e+-]{22}' | sort -u; grep 'EM sub-steps' "$1" | sort; grep '^EDRIFT' "$1"; }
+# ORIGINAL (2026-11-20):
+# canon() { grep -oE 'dt=[0-9]\.[0-9]{16}e[+-][0-9]{2}([^0-9]|$)' "$1" | grep -oE 'dt=[0-9.e+-]{22}' | sort -u; grep 'EM sub-steps' "$1" | sort; grep '^EDRIFT' "$1"; }
+# NEW (2026-11-21): a dt token must be followed by ,cpu_t (interleaved rank output glued a t_run value after dt=)
+canon() { grep -oE 'dt=[0-9]\.[0-9]{16}e[+-][0-9]{2},cpu_t' "$1" | grep -oE 'dt=[0-9.e+-]{22}' | sort -u; grep 'EM sub-steps' "$1" | sort; grep '^EDRIFT' "$1"; }
 fail=0
 canon "$R/v01/run.log" > "$R/v01/canon.txt"
 for d in new new12; do
