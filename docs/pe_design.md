@@ -256,6 +256,8 @@ empty, run one at a time.
      matrix-pencil fit as `whistler_dispersion.png`.
    - The three runs must agree with each other to O(ε²) of the amplitude.
    - A separate γ_e (which would give p_e a linear signature) is out of scope.
+   - The 1D wave test cannot exercise E_pe or the Hall flux of n s_e: both vanish with no y-variation, and one γ gives no
+     linear p_e signature. The p_e physics therefore rests on the battery, barotropic and entropy-budget tests.
 
 5. **Formulation B at d_e = 0.** p_e on, d_e = 0, GEM 1x to t = 5 with EDRIFT=1 and EFB_CHECK=20. Etot must be
    constant to the printed digits, and the EFBCHK residuals must be at round-off. This is the first use of
