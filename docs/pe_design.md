@@ -1,0 +1,294 @@
+# Electron pressure in IHMHD2d: design note
+
+Status: design only. No solver code is changed until this note is approved.
+Branch `pe`, from v0.1 (b8f3e3d).
+
+## 0. Goal and summary
+
+Add the electron pressure term to the generalized Ohm's law
+
+    E = -v x B' + (d_i/n)(J x B' - grad p_e) + eta J - eta_H lap J,     B' = B - d_e^2 lap B,
+
+so that the code captures the Biermann battery, ∂_t B ∋ d_i ∇×(∇p_e/n) = −d_i ∇n×∇p_e/n². Total energy must stay exact
+to round-off (Formulation B). When the feature is off, results must be bit-identical to v0.1.
+
+Proposed design, in one paragraph:
+
+- Evolve the electron entropy density `n s_e` with s_e = p_e/n^γ, as a 9th conserved component.
+- Total energy (slot 7) keeps the total pressure p = p_i + p_e and receives the full Formulation B exchange Q, as it
+  does now. The electron variable only decides how p is split, so it cannot break energy conservation.
+- Write ∇p_e/n as ∇h_e − T_e ∇s, with h_e = γT_e/(γ−1) and s = ln(s_e)/(γ−1). Discretize ∇h_e as a node-gradient
+  on the CT edges, so its discrete curl is zero by construction. The battery then comes only from the T_e∇s term:
+  it is zero for a barotropic state to round-off.
+- Add E_pe to the exported edge E* in the same way as E_hyper. Formulation B then books J·E_pe without any further
+  change.
+- Send resistive and hyper-resistive heating to electrons, as an entropy source. Numerical EM dissipation goes to
+  the ions.
+
+The notation follows the code: n ≡ ρ (the ion mass is 1), and electrons and ions share one γ = parameters(0).
+
+## 1. Which variable to evolve
+
+Continuous electron equations (adiabatic, plus heating Q_e ≥ 0), with u_e = v − d_i J/n:
+
+    ∂_t ε_e + ∇·(ε_e u_e) + p_e ∇·u_e = Q_e,     ε_e = p_e/(γ−1)                          (1.1)
+    ∂_t (n s_e) + ∇·(n s_e u_e) = (γ−1) n^{1−γ} Q_e,   s_e = p_e/n^γ                     (1.2)
+
+Note that ∇·(n u_e) = ∇·(n v) because ∇·J = 0. This also holds discretely for the face J defined in §4.1.
+
+| candidate | conservative form? | barotropic state preserved? | fit with Formulation B |
+|---|---|---|---|
+| p_e | no; needs p_e ∇·v and u_e·∇p_e terms | no, only to truncation error | the second energy equation must be reconciled with slot 7 |
+| ε_e (electron energy) | no; needs p_e ∇·u_e, which has no flux form | no | two energy books, and the ion part p_i = p − p_e collects the difference |
+| **n s_e (entropy)** | **yes**: flux n s_e u_e, plus a heating source | **yes**: uniform s_e stays uniform to round-off (§4.1) | **independent**: slot 7 stays the only energy |
+
+Choice: **n s_e**, stored in un(:,:,8), with L = 9.
+
+- It is a pure advection law with a positive source, so the CentPack central flux applies unchanged to the
+  n s_e v part.
+- The barotropic test then reduces to "s_e uniform stays uniform", and the discretization below guarantees that.
+- Energy is not booked twice. Slot 7 is the total energy e_f = ½ρv² + p/(γ−1), and Formulation B keeps it exact
+  for any E*. The ion pressure is the derived residual p_i = p − s_e n^γ.
+
+Cost: the derived p_i can go negative if electrons are over-heated relative to what Q put into slot 7. Section 3
+keeps Q_e ⊂ Q by construction. As a safeguard, the code tracks min p_i and aborts with a message if it goes
+negative. It does not clip p_i, because clipping would hide errors.
+
+The reversible work J·E_pe = −d_i J·∇p_e/n does not appear explicitly in (1.2). It is contained in the advection
+by u_e: (1.1) can be rewritten as
+`∂_t ε_e + ∇·(ε_e v) + p_e∇·v = d_i ∇·(H_e J/n) + J·E_pe + Q_e`, with H_e = γp_e/(γ−1).
+For slot 7 to be consistent with this, the e_f flux must also carry the electron enthalpy flux −d_i H_e J/n (§4.2).
+That flux is a pure divergence, so it telescopes and does not affect exactness.
+
+## 2. ∇p_e/n on the staggered CT lattice and the J·E booking
+
+### 2.1 Placement
+
+In 2.5D, ∇p_e = (∂_x p_e, ∂_y p_e, 0). So E_pe has components only in E_x, which lives on the y-faces
+(j, k+½), and E_y, which lives on the x-faces (j+½, k). These feed only the Bz update (Fx_xf = E_y,
+Gy_yf = −E_x in `C_flux_em`). The node field E_z, and therefore Bx and By, are untouched. This is the correct
+physics: ∇n × ∇p_e points along z.
+
+### 2.2 Discrete form (curl-free gradient part)
+
+Cell values are taken from the frozen un at the start of each EM half step (n and s_e are frozen during the
+sub-cycle, like v):
+
+    T_jk = s_e,jk n_jk^{γ−1},   h_jk = γ T_jk/(γ−1),   ℓ_jk = ln s_e,jk
+    node average   f̄_{j+½,k+½} = ¼(f_{j,k} + f_{j+1,k} + f_{j,k+1} + f_{j+1,k+1})
+
+    E^pe_y(j+½,k) = −d_i [ (h̄_{j+½,k+½} − h̄_{j+½,k−½})/Δy  −  T^x_{j+½,k} (ℓ̄_{j+½,k+½} − ℓ̄_{j+½,k−½}) / ((γ−1)Δy) ]
+    E^pe_x(j,k+½) = −d_i [ (h̄_{j+½,k+½} − h̄_{j−½,k+½})/Δx  −  T^y_{j,k+½} (ℓ̄_{j+½,k+½} − ℓ̄_{j−½,k+½}) / ((γ−1)Δx) ]
+    T^x_{j+½,k} = ½(T_jk + T_{j+1,k}),   T^y_{j,k+½} = ½(T_jk + T_{j,k+1})
+
+This uses the identity ∇p_e/n = ∇h_e − T_e∇s_e (per particle, s = ℓ/(γ−1)).
+
+In C_flux_em, after the upwinded face values are built and **before** the conducting-wall zeroing (exactly as is
+done for E_hyper):
+
+    Fx_xf(j,k) += E^pe_y(j+½,k),    Gy_yf(j,k) −= E^pe_x(j,k+½)
+
+So the wall rule Ex = 0 on the wall y-faces also applies to E_pe. Bz's update per cell is
+
+    ΔBz_jk/Δt_em ∋ −(E^pe_y(j+½,k) − E^pe_y(j−½,k))/Δx + (E^pe_x(j,k+½) − E^pe_x(j,k−½))/Δy.
+
+**The h̄ part cancels identically.** Both terms reduce to the same four-node second difference
+(h̄_{++} − h̄_{+−} − h̄_{−+} + h̄_{−−})/(ΔxΔy). The discrete battery is therefore
+
+    ∂_t Bz_jk = −(d_i/(γ−1)) [ D_x(T^x D_y ℓ̄) − D_y(T^y D_x ℓ̄) ]_jk     ≈ −d_i ∇T_e × ∇s   (= −d_i ∇n×∇p_e/n²)
+
+This is exactly zero when ℓ is uniform. That is the barotropic case p_e = s_0 n^γ, and the result holds whatever n
+and T_e are. A direct form, ∇p_e / n_face, would leave an O(h²) spurious battery for barotropic states. The
+barotropic test (§6.2) is designed to tell the two forms apart.
+
+E_pe depends only on frozen fluid data, so it is computed **once per EM half step** (in `freeze_fluid`), not per
+RK stage. Its cost is negligible.
+
+### 2.3 J·E booking (Formulation B)
+
+Formulation B defines the exchange per cell as
+
+    Q_jk = −Δt_em Σ_s b_s A[div S_s]_jk − (w^{n+1} − w^n)_jk,    S_s = E*_s × B_s   (edge E* from C_flux_em)
+
+That definition is **exact for any edge E***: it is the total energy minus the field energy. E_pe is added into
+Fx_xf and Gy_yf before the `Eedge` export, so S, and therefore Q, include it automatically. The existing identity
+Q = Δt Σ b_s A[J_s·E_s] + R_RK (EFB_CHECK) then contains the term Δt Σ b_s A[J_s·E^pe_s]. This is the reversible
+work done on the electrons.
+
+Where Q goes:
+
+- **Slot 7 (e_f, total pressure) receives all of Q**, as it does now. This is the only quantity that enters the
+  total energy, so exactness is unchanged.
+- The electron entropy receives only the irreversible part Q_e (§3). The reversible J·E_pe is already in the
+  u_e advection of n s_e.
+- The ions take what is left: p_i = p − p_e.
+
+With p_e on, Formulation B is used **also at d_e = 0** (`efb = de > 0 || pe_on`). The helpers already treat
+d_e = 0 (B' = B, the G-term skipped). Formulation B at d_e = 0 has not been exercised yet, so §6 adds a check for
+it.
+
+## 3. Heating split between ions and electrons
+
+| source | goes to | discrete per-cell amount (summed over sub-steps s, Butcher weights b_s) |
+|---|---|---|
+| Ohmic ηJ² | electrons (resistivity is electron–ion friction) | Q^η_jk = f_e Δt_em Σ b_s η A[\|J^c_s\|²]_jk |
+| hyper-resistive η_H\|∇J\|² | electrons (electron viscosity) | Q^H_jk = f_e Δt_em Σ b_s η_H A[\|∇_h J^c_s\|²]_jk |
+| EM upwind dissipation, R_RK | ions (stays in p − p_e) | — |
+| fluid central-scheme dissipation (shocks) | ions (already in e_f) | — |
+
+Shock heating from the fluid scheme goes entirely to ions, so electrons are adiabatic across shocks. This is a modeling choice.
+
+J^c is the compact current C^T B on the E lattices, the same current `efb_JE` uses. A[·] averages the link or edge
+values to the cell, as `efb_JE` does.
+
+These forms are positive by construction, so the electron entropy can only increase (a discrete second law).
+They are not identical to the η or η_H part of J·E* on the edges, because the Ohmic E in `electric_field` uses the
+reconstructed J. That mismatch only changes the split between species, not the total energy.
+
+Entropy source, applied in `efb_apply` together with Q:
+
+    (n s_e)_jk += (γ−1) n_jk^{1−γ} (Q^η + Q^H)_jk
+
+f_e = parameters(11) (default 1) is the fraction of physical dissipation that goes to electrons.
+
+Keep η = η_H = 0 in the barotropic test: any heating makes s_e non-uniform and legitimately produces a battery.
+
+Positivity: Q^η + Q^H ≈ the η and η_H part of Q, which is ≤ Q up to the R_RK and upwind terms. So p_i ≥ 0 is
+expected but not guaranteed. The diagnostics report min p_i and min p_e alongside the existing min p.
+
+## 4. Fluid step changes
+
+### 4.1 n s_e advection
+
+1. **v part.** f(8) = n s_e v_x in `flux_x`, and the same in y. It goes through the unchanged CentPack central
+   scheme, with component 8 added to `fluid_comp`. Minmod applied to n s_e = s_0 n is s_0 × minmod(n) up to
+   rounding, and the LxF term uses the same speed as for mass. So uniform s_e is preserved to round-off.
+
+2. **Hall part.** The flux −d_i s_e J_n is added in `evolution_inertia` like `efb_stress`. B is frozen during the
+   fluid step, so J is evaluated once per step. The face-normal in-plane current comes from the node average of
+   cell Bz:
+
+        J_x(j+½,k) = (B̄z_{j+½,k+½} − B̄z_{j+½,k−½})/Δy,   J_y(j,k+½) = −(B̄z_{j+½,k+½} − B̄z_{j−½,k+½})/Δx
+
+   Its cell divergence vanishes identically (the same four-node cancellation as §2.2). So ∇·(n u_e) = ∇·(n v)
+   discretely as well.
+
+   The Hall flux is upwinded on the reconstructed s_e, where s_e,L/R = (n s_e)_L/R / n_L/R from u_E/u_W and u_N/u_S:
+
+        F^H = −d_i [ J_n ½(s_L + s_R) − ½|J_n|(s_R − s_L) ]
+
+   Its dissipation is proportional to the jump in s_e, not in n s_e, so it is zero when s_e is uniform.
+
+3. Walls: J_y is set to zero on the wall y-faces in F^H and in §4.2, so there is no electron flux into the conductor.
+
+### 4.2 e_f (slot 7) enthalpy flux
+
+`efl_rhs` gains the flux −d_i H_e J_n, with H_e = γ/(γ−1)·p_e evaluated on the same upwind side as F^H and using
+the same J_n. It is a divergence, so the total energy stays exact (telescoping, with the wall face zero). It makes
+the ion equation obtained from (slot 7) − (1.1) free of electron terms.
+
+Momentum is unchanged. The fluid already feels −∇p with the total p. E_pe adds no force in single-fluid form.
+
+## 5. Time step
+
+- **EM sub-cycle:** no new limit. E_pe is frozen during the sub-cycle, so it acts as a source in Faraday's law and
+  adds no eigenvalue. Kinetic-Alfvén physics in Hall MHD with β > 0 (ω ≈ k_∥ k_⊥ d_i c_s at large k) is already
+  present through the total pressure in the existing code. At fixed total p, splitting off p_e does not add a
+  speed (see §6.4).
+- **Explicit EM–fluid coupling:** the battery feedback loop (Bz → in-plane J → u_e → s_e) runs at the drift speed
+  v_* ~ d_i T_e/(B L_n). For GEM with T_e/T_i = 0.2: T_e ≈ 0.08, L_n ≈ λ = 0.5, B ≈ 1, so v_* ≈ 0.17. That is well
+  below the fast speed already in the fluid CFL, so no constraint is added. It is printed once at start-up.
+- **Fluid CFL:** the Hall advection of s_e is a new explicit transport with speed d_i|J_n|/n. When p_e is on,
+  `time_step_2d` takes max(|v| + c_f, |v − d_i J/n|) per direction. This is a core-file change (ORIGINAL/NEW),
+  guarded so that L = 8 is untouched. For GEM, max d_i J/n ≈ B0/λ = 2 in the sheet, comparable to the current
+  speed, so the 1x fluid step may shrink slightly.
+
+## 6. Inputs
+
+| slot | name | default | meaning |
+|---|---|---|---|
+| parameters(10) | Te_Ti | 0 (also when par_count < 11) | initial T_e/T_i. 0 means off. GEM uses 0.2 |
+| parameters(11) | f_e | 1 | fraction of η and η_H heating given to electrons |
+
+- **L = 9 is required if and only if Te_Ti > 0.** Any other combination aborts with a message. L = 8 with Te_Ti = 0
+  is the v0.1 code path.
+- Initialization: p_e = Te_Ti/(1 + Te_Ti)·p, and un(:,:,8) = p_e n^{1−γ}. For GEM, p = ½n, so T_e is uniform and the
+  initial battery is zero, as it should be.
+- `boundary_conditions`: the wall parity rule currently requires L == 8. It becomes L == 8 or L == 9, with
+  component 8 even.
+
+## 7. Test plan
+
+The serial and unit-level parts can be done without MPI. All mpirun steps wait until `pgrep -fl mpirun` is
+empty, run one at a time.
+
+1. **Bit-identity, p_e off.**
+   - `tests/regress_de0.sh` (GEM 1x, d_e = 0, 10 ranks): unchanged pass.
+   - New `tests/regress_de02.sh`: build v0.1 (b8f3e3d) into `IHMHD2d_v01`, then run `samples/input_gem_1x`
+     (d_e = 0.2, η_H = 1e-4) to t = 1 with both binaries. Require `cmp` equality of every field file,
+     energy_log.txt, the canonical dt / EM sub-step lines and the EDRIFT lines.
+   - Also: Te_Ti = 0 with par_count = 12 must equal par_count = 10.
+
+2. **Barotropic check (no battery).** Periodic box, B = small uniform Bx, v = 0, η = η_H = 0. Use
+   n = 1 + 0.3 cos x cos y and p_e = s_0 n^γ, with the ions also barotropic so that total p ∝ n^γ and flow develops.
+   - Requirement: max|Bz| / (d_i max|∇n||∇p_e|/n² · t) ≤ 1e-12 up to t = 5.
+   - Requirement: max|s_e − s_0|/s_0 at round-off.
+   - Control run: the direct-form E_pe (compile-time switch, test only) shows a nonzero O(h²) Bz. This confirms
+     the test is sensitive.
+
+3. **Battery test with crossed gradients.** Periodic box, B = 0, v = 0,
+   n = n_0(1 + a cos k_x x), T_e = T_0(1 + b cos k_y y), and p_i = P_0 − n T_e, so total p is uniform and there is
+   no initial flow.
+   - Analytic: ∂_t Bz = −d_i (∂_x n)(∂_y T_e)/n = −d_i a k_x b k_y T_0 sin(k_x x) sin(k_y y) / (1 + a cos k_x x).
+   - Measure Bz/t at t ≪ 1 (Bz → J → Hall effects enter at O(t²)). Check the L∞ and L2 error against the
+     cell-averaged analytic rate at N = 32, 64, 128. Expect 2nd order.
+   - The same run with EDRIFT must show Etot constant.
+   - Run on 1 rank (serial mpirun -np 1, tomorrow) and on 4 ranks, which must give the same result.
+
+4. **Linear waves.** In a uniform plasma, ∇×(∇δp_e/n_0) = 0. The linear advection of δp_e by u_e also equals
+   advection by v, because ∇·J = 0. So, **with one γ for both species, the linear dispersion relation depends only
+   on the total p, not on T_e/T_i.** The discrete form in §2.2 keeps this exactly: the h-term is a gradient, and
+   the T∇s term is linear only through T_0∇δs. So the test is:
+   - Oblique propagation, B_0 = (cos θ, sin θ, 0) with θ = 60°, k along x, d_i = 0.5, d_e = 0.1, β = 1. Run
+     Te_Ti = 0, 0.2, 1 at the same total p.
+   - All three must match the Hall-MHD-with-d_e oblique dispersion relation. A 6×6 linear eigenproblem solved
+     numerically in `tools/oblique_dispersion.py` gives the fast, Alfvén/KAW and slow branches. Use the same
+     matrix-pencil fit as `whistler_dispersion.png`.
+   - The three runs must agree with each other to O(ε²) of the amplitude.
+   - A separate γ_e (which would give p_e a linear signature) is out of scope.
+
+5. **Formulation B at d_e = 0.** p_e on, d_e = 0, GEM 1x to t = 5 with EDRIFT=1 and EFB_CHECK=20. Etot must be
+   constant to the printed digits, and the EFBCHK residuals must be at round-off. This is the first use of
+   Formulation B without inertia.
+
+6. **GEM 1x, η_H = 3e-3, T_e/T_i = 0.2, d_e = 0.2, to t = 40, compared with the Te_Ti = 0 run.**
+   - Reconnected flux ΔΦ(t) and the peak rate.
+   - Etot drift.
+   - min p_i and min p_e.
+   - Battery-generated Bz: the anti-symmetric part of Bz under y → −y, which is beyond the Hall quadrupole.
+   - The u_y mirror error with `tools/mirror_check.py`.
+   - The ion/electron heating partition.
+   - Expectation: the battery is small (T_e is uniform initially, so it is seeded only by compression and Ohmic
+     heating), and ΔΦ is close to the p_e = 0 run at fixed total p. A large difference would itself be suspect.
+
+## 8. Files to change
+
+All edits follow ORIGINAL/NEW (the original code is kept commented). No README or NOTICE changes.
+
+| file | change |
+|---|---|
+| `src/physics/electron_pressure.cc` (new) | `pe_edge_field` (§2.2), `pe_hall_flux` and face J (§4.1), `pe_heating` (Q^η, Q^H, §3), `pe_init` |
+| `src/physics/C_flux_em.cc` | optional `const doublearray3d* E_pe` argument, added to Fx_xf and Gy_yf before the wall zeroing (null = v0.1) |
+| `src/physics/evolution_inertia.cc` | pe switch; efb also when pe is on; E_pe in `freeze_fluid`; component 8 in `fluid_comp`; Hall flux and enthalpy flux in the efb fluid stages; Q_e accumulation and entropy source in `efb_apply` |
+| `src/physics/flux_x.cc`, `flux_y.cc` | f(8) = n s_e v_x (respectively v_y) when L > 8 |
+| `src/core/time_step_2d.cc` | Hall-advection speed when pe is on (§5) |
+| `src/physics/boundary_conditions.cc` | wall parity for L == 9 (component 8 even) |
+| `src/physics/initial_conditions.cc` | p_e split for problems 0–3; new problem 4 (battery) and problem 5 (oblique wave) |
+| `src/core/centpack_2d_SD2.cc` | L / Te_Ti consistency check; min p_i and min p_e diagnostics; energy_log extra column only when pe is on |
+| `src/physics/writeout.cc` | `pe_files` output when L == 9 |
+| `include/centpack_2d_SD2.h` | declarations and the C_flux_em signature |
+| `samples/input_gem_1x_pe`, `input_battery`, `input_barotropic`, `input_oblique` (new) | inputs for §7 |
+| `tests/regress_de02.sh` (new), `tests/test_battery` (new) | §7.1 and §7.3 |
+| `tools/oblique_dispersion.py`, `tools/battery_check.py` (new) | analytic references |
+
+The Makefile is unchanged (it uses wildcards). Only the `test` target gains the new scripts.
