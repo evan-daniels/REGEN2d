@@ -155,6 +155,68 @@ void CENTPACK::initial_conditions(doublearray3d& un, const doublearray1d& parame
 		return;
 	}
 
+	// NEW (2026-11-20): electron-pressure tests (L = 9, component 8 = n s_e = p_e n^{1-gamma}), docs/pe_design.md 7.
+	//   Point values at cell centres. Box [0, 2pi]^2, periodic.
+	// problem 4: battery. B = 0, v = 0, n = 1 + a cos x, T_e = T0 (1 + b cos y), p_i = P0 - n T_e (total p uniform)
+	//   analytic  d_t Bz = -d_i (d_x n)(d_y T_e)/n = -d_i a b T0 sin x sin y/(1 + a cos x)
+	if (problem == 4)
+	{
+		const double a = 0.2, b = 0.2, T0 = 0.1, P0 = 1.0;
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double n = 1.0 + a*cos(x_cell(j)), Te = T0*(1.0 + b*cos(y_cell(k))), pe = n*Te;
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,7) = P0/(gamma - 1.0);
+				un(j,k,8) = pe*pow(n, 1.0 - gamma);
+			}
+		return;
+	}
+	// problem 5: barotropic. n = 1 + 0.3 cos x cos y, p_e = s0 n^gamma, p_i = 2 s0 n^gamma, Bx = 0.5, v = 0
+	//   (flow develops; s_e stays s0 and the battery stays zero)
+	if (problem == 5)
+	{
+		const double s0 = 0.3, Bx0 = 0.5;
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double n = 1.0 + 0.3*cos(x_cell(j))*cos(y_cell(k));
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,4) = Bx0;
+				un(j,k,7) = 3.0*s0*pow(n, gamma)/(gamma - 1.0) + 0.5*Bx0*Bx0;
+				un(j,k,8) = s0*n;
+			}
+		return;
+	}
+	// problem 6: oblique linear waves. n = 1, B0 = (cos 60, sin 60, 0), total p = 0.5 (beta = 1),
+	//   p_e = Te_Ti/(1 + Te_Ti) p; modes k = 1..8 along x in vx, vz, By, Bz (fixed phases, eps each)
+	if (problem == 6)
+	{
+		const double pi = acos(-1.0), th = pi/3.0, B0 = 1.0, p0 = 0.5, eps = 1.0e-4;
+		const double tt = (parameters.getIndex1Size() > 10) ? parameters(10) : 0.0;
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double vx = 0.0, vz = 0.0, by = 0.0, bz = 0.0, xc = x_cell(j);
+				for (int m = 1; m <= 8; m++)
+				{
+					vx += eps*cos(m*xc + 0.7*m*m);
+					vz += eps*cos(m*xc + 1.3*m);
+					by += eps*cos(m*xc + 0.4*m*m + 1.0);
+					bz += eps*cos(m*xc + 2.1*m);
+				}
+				double bx = B0*cos(th), byt = B0*sin(th) + by;
+				un(j,k,0) = 1.0;
+				un(j,k,1) = vx; un(j,k,2) = 0.0; un(j,k,3) = vz;
+				un(j,k,4) = bx; un(j,k,5) = byt; un(j,k,6) = bz;
+				un(j,k,7) = p0/(gamma - 1.0) + 0.5*(vx*vx + vz*vz) + 0.5*(bx*bx + byt*byt + bz*bz);
+				if (L > 8) un(j,k,8) = tt/(1.0 + tt)*p0;
+			}
+		return;
+	}
+
   if (problem == 0)
   {
 

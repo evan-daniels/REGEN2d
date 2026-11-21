@@ -156,6 +156,20 @@ void CENTPACK::writeout(const doublearray3d& un, const double& t, const doublear
 	OutFile<< press;
 	OutFile.close();
 
+	// NEW (2026-11-20): electron pressure p_e = (n s_e) n^{gamma-1} in pe_files when L = 9
+	if (un.getIndex3Size() > 8)
+	{
+	  char pe_file[30];
+	  doublearray2d pe(J,K);
+	  for (j = 0; j < J; j++)
+	    for (k = 0; k < K; k++)
+	      pe(j,k) = un(j+2,k+2,8)*pow(un(j+2,k+2,0), gamma - 1.0);
+	  sprintf(pe_file, "pe_files/pe_p%0.3d_%0.3ld", id, n);
+	  OutFile.open(pe_file, ios::out);
+	  OutFile<< pe;
+	  OutFile.close();
+	}
+
 	if (id == 0)
 	{
 	  sprintf(t_file, "t_files/t_%0.3ld", n);
