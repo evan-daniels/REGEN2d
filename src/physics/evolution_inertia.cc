@@ -193,6 +193,8 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
 
     // NEW (2026-11-20): electron-pressure edge field (frozen with rho, v during an EM half step), face J and rates
     static doublearray3d *Epe = 0;
+    static double pe_src_cum = 0.0;   // NEW (2026-11-21): cumulative sum of the entropy source x dA (rank-local)
+    static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
     static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
     const double gam_e = parameters(0);
     if (pe_on && Epe == 0)
@@ -772,7 +774,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         // NEW (2026-11-20): electron entropy source (gamma-1) n^{1-gamma} Q_e
         if (pe_on)
             for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
-            { un(j,k,8) += (gam_p - 1.0)*pow(un(j,k,0), 1.0 - gam_p)*(*eQe)(j,k); (*eQe)(j,k) = 0.0; }
+            {
+                double src = (gam_p - 1.0)*pow(un(j,k,0), 1.0 - gam_p)*(*eQe)(j,k);
+                un(j,k,8) += src; (*eQe)(j,k) = 0.0;
+                pe_src_cum += src*dx_cell(j)*dy_cell(k);   // NEW (2026-11-21): rank-local budget for the PE line
+                if (src < 0.0) pe_src_neg++;
+            }
         boundary_conditions(un, parameters, id, p); };
     // electron-inertia stress -div T_e, T_e = d_e^2 (J J - 1/2 |J|^2 I), compact J (C^T B) averaged to the fluid
     // faces; B is frozen in the fluid step, so one evaluation serves both Heun stages (x dt_fluid)
@@ -887,6 +894,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     if (pe_on)
     {
         double mn[2] = {1.0e300, 1.0e300}, g[2];
+        double sm[3] = {0.0, pe_src_cum, (double) pe_src_neg}, gs[3];   // NEW (2026-11-21): sum n s_e dA, source, negatives
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) sm[0] += un(j,k,8)*dx_cell(j)*dy_cell(k);
+        MPI_Allreduce(sm, gs, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
         {
             double r = un(j,k,0), pe = un(j,k,8)*pow(r, gam_p - 1.0);
@@ -895,7 +905,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         }
         MPI_Allreduce(mn, g, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
         static double t_pe = 0.0; t_pe += dt_fluid;
-        if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
+        // ORIGINAL (2026-11-20):
+        // if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
+        // NEW (2026-11-21): + S = sum n s_e dA, the cumulative heating source and the count of negative sources
+        if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e S %.15e src %.15e nneg %.0f\n", t_pe, g[0], g[1], gs[0], gs[1], gs[2]);
         if (g[0] < 0.0)
         {
             if (id == 0) printf("IHMHD2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
