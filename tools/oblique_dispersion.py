@@ -60,6 +60,51 @@ def measured(r, k):
         ch.append(c / max(np.abs(c).max(), 1e-300))
     return pencil(np.array(ch), dt), dt
 
+# NEW (2026-11-21): per-branch fit. Project the state (vx, vy, vz, By, Bz, p) at wavenumber k onto the analytic left
+# eigenvectors, a_i(t) = l_i . X_k(t) = c_i exp(-i w_i t), and fit one complex frequency per branch: Re w from the
+# unwrapped phase slope, gamma = Im w from the slope of log|a_i| (least squares over all frames).
+def eig_system(k, di, de, gamma, th=np.pi / 3, p0=0.5):
+    B0 = np.array([np.cos(th), np.sin(th), 0.0]); xh = np.array([1.0, 0, 0])
+    def rhs(X):
+        v, B, p = X[0:3], np.array([0, X[3], X[4]]), X[5]
+        J = 1j * k * np.cross(xh, B)
+        dv = -1j * k * p * xh + np.cross(J, B0)
+        E = -np.cross(v, B0) + di * np.cross(J, B0)
+        dB = -1j * k * np.cross(xh, E) / (1 + de * de * k * k)
+        return np.array([dv[0], dv[1], dv[2], dB[1], dB[2], -gamma * p0 * 1j * k * v[0]])
+    A = np.array([rhs(e) for e in np.eye(6, dtype=complex)]).T
+    lam, Rv = np.linalg.eig(A)
+    w = 1j * lam
+    o = np.argsort(w.real)
+    return w[o], np.linalg.inv(Rv[:, o])      # rows of inv(R) = left eigenvectors
+
+def branch_fit(r, k, pr):
+    nf = len(r.t); Nx = len(r.x)
+    X = []
+    for var in ("u1", "u2", "u3", "b2", "b3", "p"):
+        a = np.array([r.field(var, i).mean(axis=1) for i in range(nf)])
+        X.append(np.fft.fft(a, axis=1)[:, k] / Nx)
+    X = np.array(X)                                   # (6, frames)
+    w, Lv = eig_system(k, pr["di"], pr["de"], pr["gamma"])
+    A = Lv @ X                                        # (6 branches, frames)
+    out = []
+    for i in range(6):
+        ph = np.unwrap(np.angle(A[i])); la = np.log(np.abs(A[i]))
+        wr = -np.polyfit(r.t, ph, 1)[0]; gi = np.polyfit(r.t, la, 1)[0]
+        out.append((w[i].real, wr, gi, np.abs(A[i]).max()))
+    return out
+
+if len(sys.argv) > 1 and sys.argv[1] == "--branch":
+    names = ["-fast", "-alfven", "-slow", "+slow", "+alfven", "+fast"]
+    for path in sys.argv[2:]:
+        pr = params(path); r = Run(path)
+        print(f"== {path}  frames {len(r.t)}  t_end {r.t[-1]:g}")
+        print("   k  branch     w_analytic   w_fit      rel err    gamma (= Im w)   gamma/|w|   amplitude")
+        for k in range(1, 9):
+            for nm, (wa, wf, g, amp) in zip(names, branch_fit(r, k, pr)):
+                print(f"  {k:2d}  {nm:8s} {wa:+11.5f} {wf:+11.5f}  {abs(wf - wa)/abs(wa):9.2e}  {g:+12.4e}  {abs(g/wa):9.2e}  {amp:9.2e}")
+    sys.exit(0)
+
 runs = sys.argv[1:]
 base = None
 for path in runs:
