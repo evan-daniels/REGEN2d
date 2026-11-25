@@ -92,6 +92,7 @@ namespace CENTPACK
 	void pe_face_current(const doublearray3d& un, const double& dx, const double& dy, const int& ywall, doublearray2d& Jx_xf, doublearray2d& Jy_yf);
 	void pe_fluid_rhs(const doublearray3d& u_N, const doublearray3d& u_S, const doublearray3d& u_E, const doublearray3d& u_W, const doublearray2d& Jx_xf, const doublearray2d& Jy_yf, const double& gamma, const double& di, const double& dx, const double& dy, doublearray2d& Rs, doublearray2d& Re);
 	double pe_heat_cell(const doublearray3d& B, const double& eta, const double& eta_H, const double& dx, const double& dy, const long& a, const long& b);
+	void pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, const double& dx, const double& dy, const int& ywall, doublearray2d& D);   // NEW (2026-11-24)
 
 	double hyper_em(const doublearray3d& B1_xf, const doublearray3d& B2_yf, const doublearray3d& un, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& eta_H, doublearray3d& E_hyper);
 

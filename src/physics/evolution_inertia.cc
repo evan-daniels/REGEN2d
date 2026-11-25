@@ -196,6 +196,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     static double pe_src_cum = 0.0;   // NEW (2026-11-21): cumulative sum of the entropy source x dA (rank-local)
     static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
     static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
+    static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
     const double gam_e = parameters(0);
     if (pe_on && Epe == 0)
     {
@@ -211,6 +212,8 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         PJx = new doublearray2d(J+4,K+4); PJy = new doublearray2d(J+4,K+4);
         Prs = new doublearray2d(J+4,K+4); Pre = new doublearray2d(J+4,K+4); eQe = new doublearray2d(J+4,K+4);
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eQe)(j,k) = 0.0;
+        eDH = new doublearray2d(J+4,K+4); eDs = new doublearray2d(J+4,K+4);
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eDH)(j,k) = (*eDs)(j,k) = 0.0;
         if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
     }
 
@@ -549,6 +552,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                         (*eWd)(j,k) += BW[s]*efb_wd(*eBd, Pn, *eBs, *eCd, j, k);
                     }
                 }
+            // NEW (2026-11-24): hyper-resistive energy flux, e_f += dt_em b_s D (design 3.1)
+            if (pe_on && eta_H > 0.0)
+            {
+                pe_hyper_flux_div(*eBs, eta_H, dx_cell(2), dy_cell(2), walls ? 1 : 0, *eDs);
+                for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) (*eDH)(j,k) += BW[s]*dt_em*(*eDs)(j,k);
+            }
         }
         // end of sub-step: exchange to e_f, per cell
         efb_snap(*eT, false);
@@ -772,6 +781,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     auto efb_apply = [&]() {
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eQ)(j,k)); (*eQ)(j,k) = 0.0; }
         // NEW (2026-11-20): electron entropy source (gamma-1) n^{1-gamma} Q_e
+        // NEW (2026-11-24): hyper-resistive energy flux divergence (design 3.1), e_f only
+        if (pe_on && eta_H > 0.0)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eDH)(j,k)); (*eDH)(j,k) = 0.0; }
         if (pe_on)
             for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
             {
