@@ -73,3 +73,15 @@ t = 1 (1 EM sub-step per half step throughout, as in the full 2x run).
 
 The ½x and 1x runs were made with the final IHMHD2d binary and are bit-identical to the development build
 without the time-step term (all field files, energy_log, EDRIFT).
+
+## Known property of v0.1: slow-wave dispersion error
+
+Oblique linear waves (B0 at 60° to k, p0 = 0.5, d_i = 0.5, d_e = 0.1), modes k = 1–8 on 128 cells, to t = 40.
+The data were projected onto the analytic eigenvectors, and one complex frequency was fitted per branch.
+
+- **Fast and Alfvén/KAW branches:** relative frequency error at most 6.6e-3.
+- **Slow branch:** relative frequency error that grows roughly like k², from about 1e-3 at low k to 3.6e-2 at
+  k = 8 (16 cells per wavelength). Its damping reaches γ/|ω| ≈ 0.14–0.16 at k = 8.
+
+The t = 10 and t = 40 records give the same slow-branch error, so it is not a fitting artifact. The v0.1 binary
+gives bit-identical output and identical fits on the same input, so this is a property of the v0.1 scheme.
