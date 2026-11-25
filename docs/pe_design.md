@@ -156,6 +156,32 @@ Keep η = η_H = 0 in the barotropic test: any heating makes s_e non-uniform and
 Positivity: Q^η + Q^H ≈ the η and η_H part of Q, which is ≤ Q up to the R_RK and upwind terms. So p_i ≥ 0 is
 expected but not guaranteed. The diagnostics report min p_i and min p_e alongside the existing min p.
 
+### 3.1 Hyper-resistive energy flux (added 2026-11-24)
+
+The positivity argument above fails locally for η_H. Q carries η_H J·(−∇²J), while electrons receive η_H|∇J|². The
+two have equal box integrals, but they differ by a divergence:
+
+    |∇J|² = J·(−∇²J) + ∇²(½|J|²)
+
+On the flanks of the GEM sheet, J·(−∇²J) < 0 while |∇J|² > 0. The ions were drained there, and p_i < 0 at t ≈ 20.6
+(T_e/T_i = 0.2, f_e = 1). The fix keeps the electron heating Q^H, which stays positive, and gives e_f the missing
+divergence as a hyper-resistive energy flux, so the total pressure gets the same local heating.
+
+Discrete form, per EM sub-step stage s (stage field B_s, Butcher weight b_s):
+
+    P_jk   = ½ A[|J^c_s|²]_jk                                  (the cell average used in Q^η, cells j, k incl. one ghost layer)
+    F_j+½,k = −η_H (P_j+1,k − P_jk)/Δx,   G_j,k+½ = −η_H (P_j,k+1 − P_jk)/Δy
+    G = 0 on the conducting-wall faces (k+½ = 1½ and K+1½)
+    D_jk   = −(F_j+½,k − F_j−½,k)/Δx − (G_j,k+½ − G_j,k−½)/Δy
+    e_f,jk += Δt_em Σ_s b_s D_jk                                (in efb_apply, beside Q; independent of f_e)
+
+Exactness: Σ_jk D_jk ΔxΔy telescopes to the boundary fluxes. These are zero at the walls, cancel under periodicity,
+and cancel across ranks, because both ranks evaluate the shared face from the same ghost data. The total energy
+therefore stays exact to round-off. Q, the EFB_CHECK identity and the EDRIFT sum are unchanged, because D enters
+e_f only. Locally, e_f now receives η_H J·(−∇²J) + η_H ∇²_h(½|J|²) = η_H|∇J|² + O(h²), so the electron heating
+f_e Q^H is matched cell by cell up to truncation error instead of up to an O(1) redistribution. With pe off,
+D is not computed, and v0.1 bit-identity is untouched.
+
 ## 4. Fluid step changes
 
 ### 4.1 n s_e advection
