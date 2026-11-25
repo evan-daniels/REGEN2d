@@ -46,6 +46,7 @@ def flux_summary(r, label):
     s = " ".join(f"{d[r.frame(t)]:.3f}" if r.has(t) else "-" for t in (10, 20, 30, 40))
     i = int(np.argmax(rate[r.t <= 40.0 + 1e-9]))
     print(f"  {label:6s} dPhi(10/20/30/40) {s}   peak rate {rate[i]:.3f} at t = {r.t[i]:.1f}")
+    print(f"  {label:6s} last frame t = {r.t[-1]:g}")
 
 print("== reconnected flux")
 flux_summary(A, "pe"); flux_summary(B, "ref")
@@ -82,6 +83,27 @@ for p, lab in ((pe_path, "pe"), (ref_path, "ref")):
     t, e = mirror_u2(p)
     s = "  ".join(f"t={tt:g}: {e[np.argmin(np.abs(t - tt))]:.1e}" if np.abs(t - tt).min() < 1e-6 else f"t={tt:g}: -" for tt in (20, 25, 30, 35, 40))
     print(f"  {lab:6s} {s}")
+
+# NEW (2026-11-24): T_e/T_i = p_e/(p - p_e) maximum and its location, W_e and W_i every 5 time units
+print("== max T_e/T_i per 5 time units (p_i = p - p_e) and where")
+X, Y = np.meshgrid(A.x, A.y, indexing="ij")
+tmax = (-1.0, 0, 0, 0)
+for t in np.arange(0, A.t[-1] + 1e-9, 5.0):
+    if not A.has(t):
+        continue
+    i = A.frame(t); pe = A.field("pe", i); pi = A.field("p", i) - pe
+    r = pe / pi; m = np.unravel_index(np.argmax(r), r.shape)
+    print(f"  t {t:4.0f}  max T_e/T_i {r[m]:9.3f} at (x, y) = ({X[m]:+.2f}, {Y[m]:+.2f})   min p_i {pi.min():.3e}")
+    if r[m] > tmax[0]: tmax = (r[m], t, X[m], Y[m])
+print(f"  overall (frames every 5) max T_e/T_i {tmax[0]:.3f} at t = {tmax[1]:g}, (x, y) = ({tmax[2]:+.2f}, {tmax[3]:+.2f})")
+
+print("== W_e, W_i (W_i = W_th - W_e) per 5 time units")
+ea0 = A.energy_log(); pl0 = np.loadtxt(os.path.join(pe_path, "pe_log.txt"), ndmin=2)
+for t in np.arange(0, A.t[-1] + 1e-9, 5.0):
+    if np.abs(ea0["t"] - t).min() > 1e-6 or np.abs(pl0[:, 0] - t).min() > 1e-6:
+        continue
+    ia = int(np.argmin(np.abs(ea0["t"] - t))); ip = int(np.argmin(np.abs(pl0[:, 0] - t)))
+    print(f"  t {t:4.0f}  W_e {pl0[ip, 1]:.4e}  W_i {ea0['W_th'][ia] - pl0[ip, 1]:.4e}  W_th {ea0['W_th'][ia]:.4e}")
 
 print("== heating partition (box integrals, change from t = 0)")
 ea, eb = A.energy_log(), B.energy_log()
