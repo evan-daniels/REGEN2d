@@ -12,7 +12,7 @@
 //   pe_face_current in-plane J on the fluid faces from the node average of cell Bz (divergence-free per cell):
 //                   Jx_xf(j,k) at (j+1/2, k), Jy_yf(j,k) at (j, k+1/2); Jy = 0 on the wall faces.
 //   pe_fluid_rhs    Hall part of the n s_e flux, -d_i s_e J_n (upwind on the reconstructed s_e), and the electron
-//                   enthalpy flux -d_i H_e J_n added to the e_f equation (design 4.1, 4.2); rates per cell.
+//                   enthalpy flux -d_i H_e J_n/n (NEW 2026-11-29; was -d_i H_e J_n) added to the e_f equation (design 4.1, 4.2); rates per cell.
 //   pe_heat_cell    eta A[|J^c|^2] + eta_H A[|grad_h J^c|^2] per cell from the compact J of a 3-component CT
 //                   snapshot B (0 Bx x-faces, 1 By y-faces, 2 Bz cells), uniform mesh (design 3).
 //
@@ -109,7 +109,10 @@ void CENTPACK::pe_fluid_rhs(const doublearray3d& u_N, const doublearray3d& u_S,
         double s, nn;
         if (-di*Jn >= 0.0) { s = sL; nn = nL; } else { s = sR; nn = nR; }
         fs = -di*Jn*s;
-        fe = -di*Jn*cH*s*pow(nn, gamma);
+        // ORIGINAL (2026-11-20): n times too large (design 9.1)
+        // fe = -di*Jn*cH*s*pow(nn, gamma);
+        // NEW (2026-11-29): H_e u_e = -d_i J_n H_e/n, H_e = cH s n^gamma
+        fe = -di*Jn*cH*s*pow(nn, gamma - 1.0);
     };
     // x-face (j+1/2, k): left u_E(j,k), right u_W(j+1,k)
     for (k = 2; k < K+2; k++)

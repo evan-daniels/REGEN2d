@@ -63,6 +63,26 @@ def ops(n, pe, bz, h, hy, G, di, alpha):
     D = A - B
     
     return A, B, Re, JE, Rs
+# NEW (2026-11-29): --mms, unit test on manufactured periodic fields with J != 0 (tests/test_pe_hall.sh).
+# Requires |A - B| to converge at first order with the corrected flux (observed order >= 0.8 on each doubling,
+# N = 64..512; 32 -> 64 is pre-asymptotic, order 0.77) and the old flux to fail (no convergence: error ratio < 1.2). Exit 0 = pass.
+if len(sys.argv) > 1 and sys.argv[1] == "--mms":
+    G = 5.0/3.0; ok = True
+    for fix in (True, False):
+        FIX_SET(fix); errs = []
+        for N in (64, 128, 256, 512):
+            h = 2*np.pi/N; x = (np.arange(N) + 0.5)*h
+            X, Y = np.meshgrid(x, x, indexing="ij")
+            n = 1 + 0.3*np.cos(X)*np.cos(2*Y); s = 0.2 + 0.1*np.sin(X + Y); bz = np.sin(X)*np.cos(Y)
+            A, B, Re, JE, Rs = ops(n, s*n**G, bz, h, h, G, 1.0, 1.3)
+            errs.append(np.abs(A - B).max())
+        orders = [np.log2(errs[i]/errs[i+1]) for i in range(len(errs) - 1)]
+        print(f"{'corrected' if fix else 'old      '} flux: max|A-B| " + " ".join(f"{e:.3e}" for e in errs)
+              + "   orders " + " ".join(f"{o:.2f}" for o in orders))
+        good = min(orders) >= 0.8 if fix else max(errs[i]/errs[i+1] for i in range(len(errs) - 1)) < 1.2
+        ok = ok and good
+    print("PASS" if ok else "FAIL"); sys.exit(0 if ok else 1)
+
 run, T = sys.argv[1], float(sys.argv[2]); pts=[(float(sys.argv[i]),float(sys.argv[i+1])) for i in range(3,len(sys.argv),2)]
 G, di, alpha = 1.666666667, 1.0, 1.3; g1=G-1
 R=Run(run); f=R.frame(T); h,hy=R.dx,R.dy

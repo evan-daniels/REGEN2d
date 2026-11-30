@@ -209,7 +209,7 @@ D is not computed, and v0.1 bit-identity is untouched.
 
 ### 4.2 e_f (slot 7) enthalpy flux
 
-`efl_rhs` gains the flux −d_i H_e J_n, with H_e = γ/(γ−1)·p_e evaluated [**error, see §9.1**: the flux is H_e u_e = −d_i H_e J_n/n] on the same upwind side as F^H and using
+`efl_rhs` gains the flux H_e u_e = −d_i H_e J_n/n (corrected 2026-11-29; the original text and code had −d_i H_e J_n, see §9.1), with H_e = γ/(γ−1)·p_e evaluated on the same upwind side as F^H and using
 the same J_n. It is a divergence, so the total energy stays exact (telescoping, with the wall face zero). It makes
 the ion equation obtained from (slot 7) − (1.1) free of electron terms.
 
