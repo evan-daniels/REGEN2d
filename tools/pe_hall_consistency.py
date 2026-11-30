@@ -92,7 +92,7 @@ s=pe/n**G
 I=(slice(2,-2),slice(2,-2))
 X,Y=np.meshgrid(np.concatenate([[0,0],R.x,[0,0]]),np.concatenate([[0,0],R.y,[0,0]]),indexing="ij")
 ts=[float(l.split()[2]) for l in open(os.path.join(run,"run.log"),errors="ignore") if l.startswith("PE t")]
-k=int(np.argmin(np.abs(np.array(ts)-T))); dt=ts[k+1]-ts[k]
+k=int(np.argmin(np.abs(np.array(ts)-T))); k=min(k, len(ts)-2); dt=ts[k+1]-ts[k]   # last frame: previous step
 jump=np.maximum.reduce([abs(sh(s,1,0)-s),abs(s-sh(s,-1,0)),abs(sh(s,0,1)-s),abs(s-sh(s,0,-1))])/s
 m=np.unravel_index(np.argmin(pi[I]),pi[I].shape); m=(m[0]+2,m[1]+2)
 print(f"== t = {T:g}  fluid dt {dt:.3e}  p_i min at ({X[m]:+.2f},{Y[m]:+.2f}) = {pi[m]:.3e}")
