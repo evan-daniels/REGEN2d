@@ -85,3 +85,40 @@ The data were projected onto the analytic eigenvectors, and one complex frequenc
 
 The t = 10 and t = 40 records give the same slow-branch error, so it is not a fitting artifact. The v0.1 binary
 gives bit-identical output and identical fits on the same input, so this is a property of the v0.1 scheme.
+
+## Finding: GEM depends on how dissipation heat is split between species
+
+GEM 1×, d_i = 1, d_e = 0.2, η = 5e-3, η_H = 3e-3, 400 × 200 cells on 10 ranks, to t = 40, with electron pressure at
+initial T_e/T_i = 0.2. Two values of f_e, the electron share of the η and η_H heating (the meaning of
+parameters(11) until 2026-11-29; see `docs/pe_design.md` §3), against the run with electron pressure off
+(T_e/T_i = 0, same input otherwise). These runs used the scheme before `docs/pe_design.md` §9.2, with the
+enthalpy-flux fix of §9.1.
+
+| | f_e = 0.17 | f_e = 1 | T_e/T_i = 0 |
+|---|---|---|---|
+| ΔΦ at t = 10 / 20 / 30 / 40 | 0.118 / 0.482 / 2.099 / 3.537 | 0.113 / 0.430 / 1.478 / 3.180 | 0.118 / 0.469 / 1.848 / 2.969 |
+| peak reconnection rate | 0.328 at t = 27.0 | 0.281 at t = 29.5 | 0.343 at t = 28.5 |
+| min p_i / min p_e | 0.0070 / 2.4e-3 | 0.0101 / 3.2e-3 | — |
+| max T_e/T_i | 0.34 (t = 40) | 2.33 (t = 30, exhaust) | — |
+| W_e at t = 0 / 20 / 40 | 11.39 / 13.67 / 18.81 | 11.39 / 22.66 / 42.64 | — |
+| W_i at t = 0 / 20 / 40 | 56.96 / 68.35 / 97.40 | 56.96 / 59.00 / 72.03 | — |
+
+Total-energy drift is at round-off in all three runs, and p_i stays positive throughout.
+
+- **The heating split changes the outcome, not just the temperatures.** The reconnected flux at t = 30 is 2.10 with
+  most of the heat given to ions and 1.48 with all of it given to electrons, a 30 % difference. The run with electron
+  pressure off (1.85) lies between them.
+- **Mechanism (not isolated).** With f_e = 1, T_e exceeds T_i in the exhaust, so a larger share of the pressure is
+  electron pressure. That pressure enters the field equation through E_pe, which changes the battery source and the
+  Hall transport. Before t ≈ 20 the runs differ little: max|ΔB_z| from the T_e/T_i = 0 run is at most 3.2e-2. After
+  t ≈ 25 they reconnect at different times, so the later field differences mostly compare different stages of
+  reconnection.
+- **Consequence.** A GEM result with electron pressure has to state its heating partition. The partition is a model
+  input, not something the code computes, and no single f_e is physically preferred.
+
+Caveats:
+- These runs use the Hall transport from before §9.2, whose electron/ion booking is consistent only up to truncation
+  error. In the f_e = 1 run it is 1–4 % per cell, with ion-energy changes up to 1.2e-3 per step.
+- The f_e = 0.17 run started 3 s before the binary was relinked with diagnostics that are off by default, so its
+  build is not recorded exactly. With those diagnostics off, the two candidate builds compute the same operations.
+- The same comparison with Ohmic heating always given to electrons and §9.2 in place is the next run pair.
