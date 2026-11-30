@@ -209,7 +209,7 @@ D is not computed, and v0.1 bit-identity is untouched.
 
 ### 4.2 e_f (slot 7) enthalpy flux
 
-`efl_rhs` gains the flux −d_i H_e J_n, with H_e = γ/(γ−1)·p_e evaluated on the same upwind side as F^H and using
+`efl_rhs` gains the flux −d_i H_e J_n, with H_e = γ/(γ−1)·p_e evaluated [**error, see §9.1**: the flux is H_e u_e = −d_i H_e J_n/n] on the same upwind side as F^H and using
 the same J_n. It is a divergence, so the total energy stays exact (telescoping, with the wall face zero). It makes
 the ion equation obtained from (slot 7) − (1.1) free of electron terms.
 
@@ -320,3 +320,127 @@ All edits follow ORIGINAL/NEW (the original code is kept commented). No README o
 | `tools/oblique_dispersion.py`, `tools/battery_check.py` (new) | analytic references |
 
 The Makefile is unchanged (it uses wildcards). Only the `test` target gains the new scripts.
+
+## 9. Addendum (2026-11-29): electron-energy consistency of the Hall transport
+
+### 9.1 Snapshot test and finding
+
+GEM 1×, T_e/T_i = 0.2, f_e = 1 lost p_i positivity at t ≈ 29.77, on the separatrix of the left exhaust
+((−4.77, +0.99) at t = 29.5). There, p = 0.249 and p_e = 0.237, the ion entropy has a narrow trough (0.07 against
+about 0.7 on either side), and the Hall drift |d_i J/n| ≈ 1.25 is about ten times the ion speed.
+
+The test was done offline from the t = 28.5 and t = 29.5 outputs, with the code's own operators: `pe_face_current`,
+`reconstruction_2d_SD2` with minmod3 (α = 1.3), the upwind face rule of `pe_fluid_rhs`, `pe_edge_field`, and the
+qc, qd terms of `efb_JE`. The script is `tools/pe_hall_consistency.py`. Per cell, at fixed n (∇·J = 0, so the
+Hall step does not change n):
+
+    A = n^{γ−1} R_s/(γ−1)      electron energy change implied by the Hall flux of n s_e (p_e is linear in n s_e at fixed n)
+    B = R_e + A[J·E_pe]        what e_f receives for electrons (enthalpy-flux divergence plus the edge work in Q)
+
+In the continuum A = B pointwise.
+
+**Result: the mechanism suspected in the previous report (upwind mixing at s_e jumps) is not the primary cause.
+The cause is an error in §4.2.** The code uses F_e = −d_i J_n H_e (`pe_fluid_rhs`: `cH*s*pow(nn, gamma)`), but the
+electron enthalpy flux is H_e u_e = −d_i J_n H_e/n. The code's flux is n times too large.
+
+- **Manufactured fields** (smooth periodic n, s_e, B_z; N = 64, 128, 256):
+  - A converges to the exact rate at first order (2.0e-2, 1.0e-2, 5.3e-3).
+  - A[J·E_pe] converges at second order (3.2e-3, 8.0e-4, 2.0e-4).
+  - R_e as coded does not converge (error 0.33 at every N, against |exact| = 0.37).
+  - With the 1/n restored, |A − B| converges at first order (1.3e-2, 6.9e-3, 3.5e-3).
+- **GEM snapshots, as coded:**
+  - |A − B|/(|A| + |B|) ≈ 1 in every bin of the s_e jump. The error is O(1) everywhere the Hall current is active,
+    not concentrated at s_e jumps.
+  - At the p_i minimum (t = 29.5), A − B = +0.084, which is +1.5 % of p_i/(γ−1) per fluid step. That drains the
+    ions there in about 65 steps (about 0.2 time units), consistent with the observed collapse.
+- **GEM snapshots, with the 1/n restored:**
+  - The median relative residual is 0.7–1 % for s_e jumps below 0.1 and 2.5–6 % for jumps above 0.1. A few cells
+    reach 30 %. Both signs occur.
+  - The largest per-step ion-energy change is 1.7e-3 (t = 29.5) and 2.0e-3 (t = 28.5) of p_i/(γ−1), about ten
+    times smaller than as coded. It is mixed in sign, not a one-sided drain.
+  - This remainder is the truncation-level inconsistency: the transport and the work use different discrete
+    operators. It does grow at s_e jumps, so the mixing mechanism exists but is secondary.
+
+None of the earlier tests could see the error. The barotropic and battery tests have B = 0 or B_z/t at t ≪ 1, so
+J = 0. The entropy budget and EDRIFT are insensitive to it, because F_e is still a conservative flux. The error
+changes only the split of the total pressure between ions and electrons.
+
+Proposed order: (1) fix the 1/n (one line, plus this note) and rerun GEM; (2) the consistent scheme of §9.2,
+whether or not (1) suffices, because it makes the split exact by construction instead of up to truncation error.
+
+### 9.2 A discretely consistent Hall transport
+
+The goal is that, per cell, the electron energy change implied by the n s_e update equals the electron share of
+the e_f change, with (i) total energy exact, (ii) s_e uniform → zero battery, and (iii) electron entropy
+non-decreasing.
+
+**Continuum split.** With φ = n^{γ−1}/(γ−1), so that p_e/(γ−1) = φ·(n s_e):
+
+    E_pe = −d_i ∇p_e/n = E' − d_i ∇T_e,   E' = −d_i s_e ∇φ = −d_i s_e n^{γ−2} ∇n
+
+(using ∇p_e/n − ∇T_e = s_e n^{γ−2}∇n). The work of E' is J·E' = −p_e ∇·u_e, the compression work that goes with the
+internal-energy flux φ (n s_e) u_e.
+
+∇T_e is curl-free, so only E' drives the battery (∇×E_pe = ∇×E'). The work of −d_i∇T_e is the pure divergence
+−d_i∇·(T_e J), the p_e u_e part of the enthalpy flux. Dropping the curl-free part from the edge field and
+using the internal-energy flux instead of the enthalpy flux leaves B unchanged and removes one pair of terms
+that would otherwise have to cancel.
+
+**Discrete form (per EM stage, stage field B_s; uniform mesh).**
+
+1. Face current, as now: J_n,f = (M J^c)_f. The normal current on a fluid face is the 4-point average of the compact
+   tangential current on the adjacent faces of the other orientation (exactly what `pe_face_current` computes
+   from node B_z).
+2. Entropy flux, as now: F_s,f = −d_i J_n,f s_f^up, with s_f^up the upwind reconstructed s_e. Upwinding keeps s_e
+   within bounds, and the transport conserves Σ n s_e exactly, so (iii) holds with the heating Q_e ≥ 0.
+3. Face force: G_f = −d_i s_f^up (φ_R − φ_L)/h. This is the exact per-face identity
+   φ_R F_s,f − φ_L F_s,f = h J_n,f G_f.
+4. Edge field: E_pe := M^T G, where M^T is the transpose of the averaging in 1. For example, E_x on the y-face
+   (j, k+½) is the average of G on the four x-faces (j±½, k), (j±½, k+1). Then
+   Σ_edges J^c E_pe = Σ_faces (M J^c) G = Σ_faces J_n G = Σ_faces F_s Δφ/h exactly, for every B (summation by parts
+   through M).
+5. e_f flux: F_e,f = φ̄_f F_s,f + X_f. Here φ̄_f is the face average and X_f is the local transfer flux that moves each
+   product J^c_e G_f from the cells adjacent to edge e (the A[·] booking in Q) to the cells adjacent to face f.
+   Each such move is between diagonal neighbours and goes through one face pair, so X is a 3×3-stencil flux.
+6. Time: move the Hall transport of n s_e from the fluid step into the EM sub-cycle, with the same SSP-RK3 stages,
+   the same stage B_s and the same weights b_s. Recompute E_pe and the face currents per stage. n and φ are frozen
+   in the EM step, so φ_c Δ(n s_e)_c = Δt Σ b_s φ_c(−div F_s)_c exactly.
+
+**Properties.**
+
+- **(i) Total energy exact.** Q is still total minus field energy, F_e is a face flux (telescoping; wall faces
+  zero), and X is conservative. Exact to round-off, as now.
+- **Local consistency.** Per cell, the electron share of the e_f change, Δt Σ b_s(A[J^c·E_pe] − div F_e), equals the
+  implied φ_c Δ(n s_e)_c up to R_RK, the RK residual of the field energy (1e-10 relative, which goes to ions as
+  now). It is an identity, not a truncation statement.
+- **(ii) Zero battery for uniform s_e.** Then G_f = −d_i s ∇_f φ is a face gradient of the cell field φ. M^T of a face
+  gradient has zero discrete curl. Componentwise, both curl terms equal
+  (φ_{j+1,k+1} − φ_{j+1,k−1} − φ_{j−1,k+1} + φ_{j−1,k−1})/(4h²). So B_z is unchanged to round-off.
+- **(iii) Entropy.** Σ n s_e changes only by Q_e ≥ 0. The transport is conservative and upwind (bounded).
+
+**Is the combination achievable?** Yes, all three properties and local consistency together. The price is:
+
+- **Battery stencil.** The battery now comes from M^T G. Its stencil is wider (3×3), and it carries the upwind
+  choice of s_f^up, a first-order term near s_e jumps that vanishes for uniform s_e. In smooth regions the
+  limited reconstruction keeps it second order. The battery convergence test (§7.3) must be rerun; I expect second
+  order there, because the battery IC is smooth.
+- **Where the transport lives.** The Hall transport of n s_e moves into the EM sub-cycle, which already runs at the
+  whistler time step (smaller than the Hall-advection limit). E_pe is recomputed per stage.
+- **Left to ions, as now.** R_RK, the Ohmic mismatch of §3 (compact against reconstructed J in E*) and the fluid
+  shock heating. So p_i ≥ 0 is still not guaranteed in principle, but the O(1) and truncation-level electron/ion
+  mis-booking is gone.
+
+What would have to give if any of these were dropped:
+
+- **Keeping the current E_pe** (node gradient of h minus T∇σ). Its compact-J work and the Hall transport use
+  different J stencils (compact against 4-point averaged). These agree only globally and only to truncation
+  error, so per-cell consistency gives.
+- **Requiring E_pe to come only from cell-centred gradients** (no upwind information). Then the dissipative part of
+  the s_e flux has no field counterpart, so either local consistency or (iii) gives.
+
+### 9.3 Tests to add
+
+- **Unit test (no run):** the snapshot identity on manufactured fields. φ_c(−div F_s)_c = A[J^c·E_pe]_c − div F_e,c
+  to round-off (not truncation), on 1 and 4 ranks, periodic and walled.
+- **Rerun** barotropic (§7.2), battery convergence (§7.3), the d_e = 0 Formulation B check and the entropy budget,
+  then GEM with f_e = 1 and f_e = 0.17.
