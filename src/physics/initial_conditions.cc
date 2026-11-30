@@ -159,6 +159,23 @@ void CENTPACK::initial_conditions(doublearray3d& un, const doublearray1d& parame
 	//   Point values at cell centres. Box [0, 2pi]^2, periodic.
 	// problem 4: battery. B = 0, v = 0, n = 1 + a cos x, T_e = T0 (1 + b cos y), p_i = P0 - n T_e (total p uniform)
 	//   analytic  d_t Bz = -d_i (d_x n)(d_y T_e)/n = -d_i a b T0 sin x sin y/(1 + a cos x)
+	// NEW (2026-11-29): problem 7, manufactured field for the Hall-consistency test (tests/test_pe_hall.sh), periodic
+	//   n = 1 + 0.3 cos x cos 2y, s_e = 0.2 + 0.1 sin(x + y), Bz = sin x cos y (J in-plane, != 0), v = 0, Bx = By = 0
+	if (problem == 7)
+	{
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double x = x_cell(j), y = y_cell(k);
+				double n = 1.0 + 0.3*cos(x)*cos(2.0*y), s = 0.2 + 0.1*sin(x + y);
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,6) = sin(x)*cos(y);
+				un(j,k,7) = 1.0/(gamma - 1.0) + 0.5*un(j,k,6)*un(j,k,6);
+				un(j,k,8) = n*s;
+			}
+		return;
+	}
 	if (problem == 4)
 	{
 		const double a = 0.2, b = 0.2, T0 = 0.1, P0 = 1.0;

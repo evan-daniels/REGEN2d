@@ -12,6 +12,8 @@
 #include<string>
 #include<iostream>
 
+extern doublearray2d* pe_bat_field;   // NEW (2026-11-29): PE_BAT diagnostic (electron_pressure.cc)
+
 namespace CENTPACK
 {
 

@@ -168,6 +168,18 @@ void CENTPACK::writeout(const doublearray3d& un, const double& t, const doublear
 	  OutFile.open(pe_file, ios::out);
 	  OutFile<< pe;
 	  OutFile.close();
+	  // NEW (2026-11-29): PE_BAT diagnostic, accumulated battery source (bat_files)
+	  if (pe_bat_field)
+	  {
+	    doublearray2d bat(J,K);
+	    for (j = 0; j < J; j++)
+	      for (k = 0; k < K; k++)
+	        bat(j,k) = (*pe_bat_field)(j+2,k+2);
+	    sprintf(pe_file, "bat_files/bat_p%0.3d_%0.3ld", id, n);
+	    OutFile.open(pe_file, ios::out);
+	    OutFile<< bat;
+	    OutFile.close();
+	  }
 	}
 
 	if (id == 0)

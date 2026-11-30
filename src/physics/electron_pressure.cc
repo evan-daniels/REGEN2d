@@ -23,6 +23,10 @@
 
 using namespace std;
 
+// NEW (2026-11-29): PE_BAT=1 diagnostic, accumulated battery source -int curl(E_pe) dt per cell (Bz, or B'z when d_e > 0);
+// allocated in evolution_inertia, written to bat_files/ by writeout. Null = off.
+doublearray2d* pe_bat_field = 0;
+
 void CENTPACK::pe_edge_field(const doublearray3d& un, const double& gamma, const double& di,
     const double& dx, const double& dy, doublearray3d& E_pe)
 {

@@ -36,6 +36,7 @@
 
 #include "centpack_2d_SD2.h"
 #include <cstdlib>
+#include <sys/stat.h>   // NEW (2026-11-29): mkdir for PE_BAT
 #include <cstdio>
 
 // NEW (2026-11-06): IHMHD2d. For d_e > 0 the step uses Formulation B (energy-conserving electron inertia,
@@ -215,6 +216,14 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         eDH = new doublearray2d(J+4,K+4); eDs = new doublearray2d(J+4,K+4);
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eDH)(j,k) = (*eDs)(j,k) = 0.0;
         if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
+        // NEW (2026-11-29): PE_BAT=1 (environment) accumulates the battery source -int curl(E_pe) dt; diagnostic only
+        if (getenv("PE_BAT"))
+        {
+            pe_bat_field = new doublearray2d(J+4,K+4);
+            for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*pe_bat_field)(j,k) = 0.0;
+            mkdir("bat_files", 0755);
+            if (id == 0) printf("IHMHD2d: PE_BAT on, battery source written to bat_files\n");
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -690,6 +699,16 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
             em_rhs(2.0/3.0);  em_stage(1.0/3.0, 2.0/3.0);   // u3 = 1/3 u0 + 2/3 (u2 + L(u2))
             }
 
+            // NEW (2026-11-29): PE_BAT, the E_pe part of Cz_em over this sub-step (E_pe frozen in the half step, so the
+            // three SSP-RK3 stages integrate it exactly as dt_em x rate); wall y-faces carry no Ex, as in C_flux_em
+            if (pe_on && pe_bat_field)
+                for (k = 2; k < K+2; k++)
+                    for (j = 2; j < J+2; j++)
+                    {
+                        double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+                        double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+                        (*pe_bat_field)(j,k) += dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
+                    }
             nsub++;
             t_em += dt_em;
         }
@@ -821,6 +840,39 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     (*eDm)(j,k,l) = -dt_fluid*((fe[l] - fw_[l])/ddx + (fn[l] - fs[l])/ddy);
             }
     };
+
+    // NEW (2026-11-29): PE_HALL_TEST=1 (debug entry, docs/pe_design.md 9.1): on the initial state, write per cell the
+    // electron energy rate implied by the Hall flux of n s_e, A = n^{gamma-1} R_s/(gamma-1), and what e_f receives,
+    // B = R_e + A[J.E_pe], with the solver's own routines (reconstruction_2d_SD2, pe_face_current, pe_fluid_rhs,
+    // pe_edge_field, efb_JE on the E_pe part of the edge field), to hall_test_pNNN.txt; then stop. Used by
+    // tests/test_pe_hall.sh on problem 7.
+    if (pe_on && getenv("PE_HALL_TEST"))
+    {
+        reconstruction_2d_SD2(un, u_N, u_S, u_E, u_W, dx_cell, dx_interface, dy_cell, dy_interface, alpha);
+        pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
+        pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        efb_snap(*eT, false);
+        doublearray3d Et(J+4,K+4,3);   // edge-field layout of efb_JE: 0 Ez nodes, 1 Ey x-faces, 2 Ex y-faces
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++)
+        { Et(j,k,0) = 0.0; Et(j,k,1) = (*Epe)(j,k,1); Et(j,k,2) = (*Epe)(j,k,0); }
+        if (walls) for (j = 0; j < J+4; j++) Et(j,1,2) = Et(j,K+1,2) = 0.0;
+        char fn[40]; sprintf(fn, "hall_test_p%03d.txt", id);
+        FILE* f = fopen(fn, "w");
+        fprintf(f, "# j_global k A B Re JE (cells, 0-based)\n");
+        for (k = 2; k < K+2; k++)
+            for (j = 2; j < J+2; j++)
+            {
+                double A = pow(un(j,k,0), gam_p - 1.0)*(*Prs)(j,k)/(gam_p - 1.0);
+                double JE = efb_JE(*eT, Et, j, k);
+                fprintf(f, "%ld %ld %.17e %.17e %.17e %.17e\n", (long) id*J + j - 2, k - 2, A, (*Pre)(j,k) + JE, (*Pre)(j,k), JE);
+            }
+        fclose(f);
+        MPI_Barrier(MPI_COMM_WORLD);
+        if (id == 0) printf("PE_HALL_TEST: wrote hall_test_p*.txt\n");
+        MPI_Finalize();
+        exit(0);
+    }
 
     // NEW (2026-11-06): step sequence; every efb branch is d_e > 0 only, so d_e = 0 is the original sequence
     // ---- EM half step 1: v at t^n ----
