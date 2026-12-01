@@ -103,15 +103,16 @@ and this benchmark does not exercise it.
 - This checks the heating split (Ohmic to electrons, f_eH for η_H; changed 2026-11-29 from a single f_e) and the
   Formulation B booking of Q against an exact solution.
 - The edge-J against reconstructed-J mismatch of §3 should show up here as a small difference between the
-  electron share and f_e times the total. Measuring it is part of the test.
+  electron share and its closed form. Measuring it is part of the test.
 
 ## C. Battery at a shock
 
 **Physics.** A planar shock in x runs into a medium with density varying in y at uniform pressure. Then
 s_e = p_e/n^γ varies in y, and across the shock n and p_e jump in x. The battery
-∂_t B_z = −d_i (∇n × ∇p_e)_z/n² is nonzero at the front and leaves a B_z layer behind it. The discrete battery
-comes only from the T∇σ part (design §2.2), and σ is continuous across the shock (electrons adiabatic). So the
-source is ∝ ∂_x T × ∂_y σ, set by the y-gradient of the upstream entropy and the temperature jump at the front.
+∂_t B_z = −d_i (∇n × ∇p_e)_z/n² is nonzero at the front and leaves a B_z layer behind it. Since §9.2 the discrete
+battery is the curl of E_pe = M^T G, G = −d_i s_e^up ∇φ, which vanishes for uniform s_e. Its continuum form is
+−d_i ∇s_e × ∇φ. s_e is continuous across the shock (electrons adiabatic), so the source is ∝ ∂_y s_e × ∂_x φ: the
+y-gradient of the upstream entropy times the density jump at the front.
 
 **Setup.** New problem 9: the Sod tube of A, in a 2D box with a y-modulated outer state.
 
