@@ -489,3 +489,125 @@ What would have to give if any of these were dropped:
   row next to each wall even when s_e is uniform: G is zero on the wall faces, and Ex is forced to zero on the wall
   edges. A spurious battery B_z therefore appears along the walls. **Fix before any magnetogenesis setup that uses
   conducting walls.** Periodic setups are not affected.
+
+### 10.1 Wall rule for E_pe: design for review (2026-12-01; solver not changed)
+
+**Cause of the wall-row battery.** With the mirrored ghost rows of a conducting wall (n, n s_e and B_z even), φ is
+even across the wall. So G on the wall faces is zero by construction, which is also what `pe_hall_stage` sets. The
+full M^T G stencil therefore gives, on a wall edge,
+
+    Ex_wall(j) = ½ (G_x(j−½, r) + G_x(j+½, r)),   r = the first interior row,
+
+and with uniform s_e that is −(Ψ(j+1, r) − Ψ(j−1, r))/(2 dx), Ψ = d_i s_e φ = d_i T_e/(γ−1). This is a tangential
+gradient, and M^T G is then curl-free everywhere, including the wall rows. The artifact comes from C_flux_em setting
+the total Ex to zero on the wall edge after E_pe has been added. That removes a gradient, which induces B_z in the
+wall row: an O(1/h) source in one cell.
+
+**Physics.** At a perfect conductor only the total tangential E must vanish. The gradient part −∇Ψ of E_pe is
+cancelled by the conductor's electrostatic potential (the wall is an equipotential) and induces nothing. The
+non-gradient part, the battery EMF (d_i/(γ−1)) T_e ∇ ln s_e, is shorted by the conductor.
+
+**Proposed rule.** On the wall edges, keep the gradient part of E_pe and zero the rest:
+
+    Ex_pe,wall(j) = −(Ψ(j+1, r) − Ψ(j−1, r))/(2 dx),   Ψ = d_i (n s_e/n) φ on the first interior row
+
+This is added to the edge field after C_flux_em's wall zeroing, so the ideal, Hall, η and η_H parts stay zero on the
+wall as now. The other E_pe edges are unchanged.
+
+**Offline verification.** The script is `tools/pe_wall_check.py`, a replica of `pe_hall_stage` with the C++ index
+layout and wall ghosts, on N × N cells. n varies along and normal to the wall, and B_z ≠ 0 at the wall, so J_n has
+both signs and upwinding is exercised. This is the barotropic configuration, uniform s_e, with walls.
+
+| N | uniform s_e, current rule: max\|curl E_pe\| in the wall rows | uniform s_e, proposed rule | interior (both rules) |
+|---|---|---|---|
+| 32 | 0.62 | 1.2e-15 | 2.9e-16 |
+| 64 | 1.25 | 4.6e-15 | 5.7e-16 |
+| 128 | 2.48 | 1.9e-14 | 1.6e-15 |
+
+- With uniform s_e, the battery is zero to round-off everywhere, including the wall rows.
+- The current rule grows like 1/h, as expected for a one-cell source.
+- The energy identities are unchanged. Σ φ R_q − Σ A[J^c·E_pe] stays at 1e-17, because the compact J_x on a wall edge is
+  zero (B_z even), so Ex_wall does no J·E work.
+
+**Varying s_e.** With s_e = 0.3 (1 + 0.2 sin(x + y)), the proposed rule leaves a wall-row source that also grows like
+1/h: 0.50, 0.97, 1.92, 3.77 at N = 32 to 256. Its integral across the cell, curl × dy, converges at first order to
+the shorted EMF E_ng = (d_i/(γ−1)) T_e ∂_x ln s_e at the wall: the difference is 9.3e-3, 4.4e-3, 2.2e-3, 1.1e-3, with
+max|E_ng| = 0.093.
+
+So this remainder is a finite flux per unit length that the conductor injects by shorting the battery EMF. That
+belongs to the model (a perfect conductor in contact with an electron-temperature gradient along it), not to the
+discretization. The cell value grows like 1/h because the source is a surface source.
+
+Consequence for magnetogenesis: with conducting walls, the walls themselves generate battery flux wherever T_e and
+s_e vary along them. Either a setup keeps s_e uniform along the walls, or it uses periodic y, or this surface source is
+part of the physics being studied.
+
+**Energy: a question for review.** With the proposed rule, Ex_pe,wall ≠ 0 carries a Poynting flux through the wall,
+−Ex B_z = Σ Ψ J_y,wall per unit length (by parts along the wall, J_y,wall = −∂_x B_z). In the continuum, the conductor's
+electrostatic potential carries the opposite flux, so nothing crosses an equipotential wall. Discretely there are two
+choices:
+
+- **(a)** Let the flux through. The per-cell identity Q = Δt Σ b A[J·E] + R_RK holds as now, but total energy then
+  changes by Σ Ψ J_y,wall dx dt, and EDRIFT stops being zero in walled runs.
+- **(b)** Book the potential's flux. Omit the gradient-part wall flux from the Poynting divergence (efb_divS) and add
+  Δt Ψ J_y,wall/dy to the e_f of the wall-row cells (the work of the potential on the current entering the wall).
+  Total energy stays exact, and only the wall-row cells differ from the edge J·E booking, by that surface term.
+
+I recommend (b): it keeps EDRIFT at round-off, which every walled test relies on. Both need efb_divS to tell the E_pe
+wall part apart, so E_pe on the wall edges stays a separate array.
+
+**Code changes (after review).**
+- `pe_hall_stage`: compute Ex_wall from Ψ, in a separate array `E_pe_wall`.
+- `C_flux_em`: after the wall zeroing, Gy_yf(j, 1) −= E_pe_wall(j, bottom) and Gy_yf(j, K+1) −= E_pe_wall(j, top), with
+  ORIGINAL/NEW.
+- `efb_divS` or the exported edge: option (b) above.
+- `PE_BAT`: use Ex_wall in place of 0.
+
+Tests:
+- The barotropic test with walls: a new problem 5 variant with y walls and uniform s_e. B_z must stay at round-off,
+  including the wall rows.
+- EDRIFT on GEM.
+- EFB_CHECK.
+- regress_de0 and regress_de02, which are unaffected because the change is inside pe_on.
+
+### 10.2 Tracer for battery-made B_z: design for review (2026-12-01)
+
+**Why.** PE_BAT integrates the source −curl E_pe, but not what happens to the injected field afterwards. In GEM, the
+integrated source is two to six times max|B′_z| (`docs/results/results.md`), so it does not measure the battery-made
+field.
+
+**Definition.** δB is a passive CT field (δBx on x-faces, δBy on y-faces, δBz in cells; δB′ = (1 − d_e²∇²)δB when
+d_e > 0). It is evolved in the same EM sub-cycle and SSP-RK3 stages as B, by the tangent-linear induction operator
+about the actual state, and sourced only by the battery:
+
+    ∂_t δB′ = −curl δE − curl E_pe
+    δE = −v × δB′ + (d_i/n)(δJ × B′ + J × δB′) + η δJ − η_H ∇²δJ,   δJ = curl δB
+
+v, n, B, J and E_pe are the run's own stage values. δB does not feed back on the flow or on B, so it is passive. It
+starts at zero.
+
+**Meaning.** To first order in the battery, δB = B(with battery) − B(without), with the flow held as in the actual
+run. It includes the transport, Hall coupling and dissipation of the battery-made field, but not its back-reaction.
+It stays meaningful while |δB| ≪ |B| locally.
+
+**Discretization.**
+- Reuse `reconstruction_em` on δB′ and δJ.
+- Use a linearized `electric_field`. The Hall term is bilinear, so its exact linear part is the symmetric difference
+  [E(B + δ) − E(B − δ)]/2 with v, n frozen. Computing it explicitly is cheaper.
+- Use `C_flux_em` with the actual run's local upwind speeds (passed in, not recomputed from δB), so the operator
+  is linear in δB. A new argument carries the frozen speeds.
+- Use the wall treatment of §10.1 and the Helmholtz solve for d_e > 0.
+- Cost: about one extra EM right-hand side per stage, roughly doubling EM time.
+
+**Switch and output.** `PE_TRACER=1` (environment), off by default. It writes `btr_files/btr_pNNN_FFF` (δB_z, cell)
+with every output, beside `bat_files`. Off, nothing is allocated and the step is unchanged.
+
+**Validation.**
+- (i) Battery problem at t ≪ 1: δB_z equals the PE_BAT field, as PE_BAT matched B_z.
+- (ii) Barotropic test: δB stays at round-off.
+- (iii) Linearity: doubling E_pe doubles δB to round-off.
+- (iv) A twin GEM run, the exact nonlinear check. Replace E_pe by its gradient part alone (no battery; a debug switch).
+  Then B − B_twin is the full battery-made field, feedback included, and δB should match it while it is small.
+
+The twin run is the cleaner answer to "how much B_z did the battery make". The tracer gives it within a single run
+and shows where the battery-made field goes.

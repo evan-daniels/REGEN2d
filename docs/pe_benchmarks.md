@@ -1,13 +1,13 @@
 # Electron-pressure benchmarks: setup note
 
-Status: draft for review, 2026-11-29. Nothing has been run.
+Status: draft for review, 2026-11-29; updated 2026-12-01 for the f_eH split and §9.2. Nothing has been run.
 
 Three benchmarks for the electron-pressure model of `docs/pe_design.md`. Each isolates one piece:
 
 | benchmark | what it tests | analytic reference |
 |---|---|---|
 | A. Two-temperature shock tube | electron and ion pressure across a shock, contact and rarefaction | exact Riemann solution, plus electron adiabat across the shock |
-| B. Ohmic heating partition | the f_e split of η and η_H heating | closed form in t |
+| B. Ohmic heating partition | Ohmic heating to electrons and the f_eH split of η_H heating | closed form in t |
 | C. Battery at a shock | B_z generation where ∇n and ∇p_e are not parallel | scaling laws and a control case, plus the `PE_BAT` source |
 
 I found no earlier written specification for these three benchmarks, so the setups below are my proposal.
@@ -71,7 +71,7 @@ thermodynamic variables. Every quantity has a closed form. With decay rate λ = 
 `docs/results/results.md`, with ∇²J = −J for k = 1):
 
     W_mag(t)  = W_0 e^{−2λt}                                    (field energy, including ½d_e²|J|²)
-    Δp_e(t)   = (γ−1) f_e (η + η_H) B_0² (1 − e^{−2λt}) / (2λ)
+    Δp_e(t)   = (γ−1) (η + f_eH η_H) B_0² (1 − e^{−2λt}) / (2λ)
     Δp(t)     = (γ−1) (η + η_H) B_0² (1 − e^{−2λt}) / (2λ)      (all of the dissipation)
     Δp_i(t)   = Δp(t) − Δp_e(t)
 
@@ -82,9 +82,10 @@ and this benchmark does not exercise it.
 
 - Box [0, 2π]², periodic. B_0 = 1, p_0 = 1, T_e/T_i = 1, t_final = 10.
 - Cases:
-  - η = 0.01, η_H = 0, d_e = 0, with f_e = 1, 0.5, 0.17 and 0;
-  - η = 0.01, η_H = 0.01, d_e = 0, f_e = 1;
-  - η = 0.01, d_e = 0.5, f_e = 1.
+  - η = 0.01, η_H = 0, d_e = 0 (all Ohmic heat to electrons; f_eH has no effect);
+  - η = 0.01, η_H = 0.01, d_e = 0, with f_eH = 1, 0.5, 0.17 and 0;
+  - η = 0, η_H = 0.01, d_e = 0, f_eH = 0 (no electron heating at all);
+  - η = 0.01, d_e = 0.5, f_eH = 1.
 - d_i = 0 and d_i = 1, which should give identical results, since J × B = 0.
 - Resolution N = 32, 64, 128 (the decay rate itself is already verified at second order in `results.md`).
 
@@ -96,10 +97,11 @@ and this benchmark does not exercise it.
 **Pass.**
 - Relative error in Δp_e and Δp_i at t = 10 below 2e-3 at N = 128, with order ≥ 1.8.
 - Spatial variation of p_e, p_i at most 1e-12 relative.
-- The f_e = 0 case keeps p_e at its initial value to round-off.
+- The η = 0, f_eH = 0 case keeps p_e at its initial value to round-off.
 
 **Notes.**
-- This checks the f_e split and the Formulation B booking of Q against an exact solution.
+- This checks the heating split (Ohmic to electrons, f_eH for η_H; changed 2026-11-29 from a single f_e) and the
+  Formulation B booking of Q against an exact solution.
 - The edge-J against reconstructed-J mismatch of §3 should show up here as a small difference between the
   electron share and f_e times the total. Measuring it is part of the test.
 
@@ -148,8 +150,10 @@ source is ∝ ∂_x T × ∂_y σ, set by the y-gradient of the upstream entropy
   of a jump and a gradient), so I expect first order at best and want to see what we actually get.
 
 **Notes.**
-- This is the benchmark the §9 scheme will change most. M^T G has a wider stencil and carries upwind information
-  at the front. Run it on the current scheme first, as the baseline, then again after §9.
+- This is the benchmark §9 changes most. M^T G has a wider stencil and carries upwind information at the front.
+  §9.2 is now in the solver (86f5a7a). The pre-§9 baseline is the frozen build 7be7e9a
+  (`~/Research/runs/pe/bin_7be7e9a`), which still holds the old f_e meaning of parameters(11); here η = η_H = 0, so
+  that does not matter.
 - Shock heating goes to ions only, so this measures the battery of adiabatic electrons. A physical electron
   heating partition at the shock would change the T_e jump and therefore the source.
 
