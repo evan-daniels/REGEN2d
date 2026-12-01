@@ -122,3 +122,41 @@ Caveats:
 - The f_e = 0.17 run started 3 s before the binary was relinked with diagnostics that are off by default, so its
   build is not recorded exactly. With those diagnostics off, the two candidate builds compute the same operations.
 - The same comparison with Ohmic heating always given to electrons and §9.2 in place is the next run pair.
+
+## Finding: the hyper-resistive heat split alone changes GEM reconnection (after design §9.2)
+
+Same GEM setup as the previous section, rerun with the consistent Hall transport (`docs/pe_design.md` §9.2) and the
+heating split of 2026-11-29: Ohmic heating ηJ² always goes to electrons, and parameters(11) = f_eH is the electron
+share of the hyper-resistive heating. Build 86f5a7a (frozen copy), 10 ranks, `PE_BAT=1`.
+
+| | f_eH = 0.17 | f_eH = 1 | T_e/T_i = 0 |
+|---|---|---|---|
+| ΔΦ at t = 10 / 20 / 30 / 40 | 0.117 / 0.476 / 2.075 / 3.515 | 0.113 / 0.429 / 1.473 / 3.166 | 0.118 / 0.469 / 1.848 / 2.969 |
+| peak reconnection rate | 0.326 at t = 27.0 | 0.275 at t = 30.0 | 0.343 at t = 28.5 |
+| min p_i / min p_e | 0.0074 / 2.6e-3 | 0.0099 / 3.3e-3 | — |
+| max T_e/T_i | 0.92 (t = 40) | 2.30 (t = 30, exhaust) | — |
+| W_e at t = 0 / 20 / 40 | 11.39 / 17.98 / 27.67 | 11.39 / 22.66 / 42.73 | — |
+| W_i at t = 0 / 20 / 40 | 56.96 / 63.98 / 88.67 | 56.96 / 59.00 / 71.94 | — |
+
+Total-energy drift is zero in both runs, p_i stays positive, and the u_y mirror error stays below 1e-12 through t = 40.
+
+**Finding.** With Ohmic heating fixed (all to electrons), the hyper-resistive heat split alone changes ΔΦ(30) from 1.47
+(f_eH = 1) to 2.08 (f_eH = 0.17), a 40 % difference. The peak rate changes from 0.275 to 0.326. The previous
+section's sensitivity is therefore not a side effect of splitting the Ohmic heat or of the pre-§9.2 Hall transport:
+- f_eH = 0.17 agrees with the earlier f_e = 0.17 run, which also gave ions 83 % of the Ohmic heat, to within about 1 % in ΔΦ.
+- f_eH = 1 agrees with the earlier f_e = 1 run to within about 1 % in ΔΦ.
+
+At these parameters, the heat that matters is the hyper-resistive part, and the split of the Ohmic part does not.
+
+Further results from these runs:
+- **Hall transport consistency.** Per cell, the electron energy implied by the n s_e transport equals what e_f
+  receives to round-off: max|A − B|/max|A| ≤ 1.6e-16 at t = 20, 30 and 40 in both runs (`tools/pe_hall_consistency.py
+  --sec9`). Before §9.2 the mismatch was up to 4 % per cell.
+- **Battery source** (`PE_BAT`, the time-integrated −curl E_pe, which is the source of B′_z at d_e = 0.2). Its maximum
+  reaches 1.4 (f_eH = 1) and 0.56 (f_eH = 0.17) at t = 30, two to six times max|B′_z|. Most of the injected field is
+  removed or moved by the Hall and flow terms, so this is the size of the source, not of a battery-made field.
+- **Wall-row artifact** (`docs/pe_design.md` §10). In the two cell rows next to each wall the accumulated source
+  reaches 1.38 at t = 40 (f_eH = 0.17), while B_z there stays below 2e-2. It does not visibly affect the reconnection
+  numbers above, but it would affect battery measurements near the walls.
+- **Open question.** The η_H = 1e-3 pair is the next test: does the sensitivity shrink with less hyper-resistive
+  heating?
