@@ -100,7 +100,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     //   L = 9 (un(:,:,8) = n s_e, s_e = p_e/n^gamma); f_e = parameters(11) (default 1) = share of eta, eta_H heating to
     //   electrons. Off (Te_Ti = 0, L = 8) every operation is the v0.1 one.
     const double Te_Ti  = (n_par > 10) ? parameters(10) : 0.0;
-    const double f_e    = (n_par > 11) ? parameters(11) : 1.0;
+    // ORIGINAL (pre-2026-11-29): f_e = parameters(11) was the electron share of both eta and eta_H heating
+    // const double f_e    = (n_par > 11) ? parameters(11) : 1.0;
+    // NEW (2026-11-29): Ohmic heating eta|J|^2 always goes to electrons; parameters(11) (same slot) is now f_eH, the
+    //   electron share of the hyper-resistive heating only (default 1). Inputs with slot 11 = 1 are reproduced exactly;
+    //   an old input with f_e < 1 now means f_eH < 1 with all Ohmic heating to electrons.
+    const double f_eH   = (n_par > 11) ? parameters(11) : 1.0;
     const bool   pe_on  = (Te_Ti > 0.0);
     if ((pe_on && L != 9) || (!pe_on && L != 8))
     {
@@ -215,7 +220,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eQe)(j,k) = 0.0;
         eDH = new doublearray2d(J+4,K+4); eDs = new doublearray2d(J+4,K+4);
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eDH)(j,k) = (*eDs)(j,k) = 0.0;
-        if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
+        // ORIGINAL (pre-2026-11-29):
+        // if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
+        // NEW (2026-11-29):
+        if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, Ohmic heating to electrons, f_eH = %g\n", Te_Ti, f_eH);
         // NEW (2026-11-29): PE_BAT=1 (environment) accumulates the battery source -int curl(E_pe) dt; diagnostic only
         if (getenv("PE_BAT"))
         {
@@ -554,7 +562,15 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     (*eDiv)(j,k) += BW[s]*d;
                     // NEW (2026-11-20): electron heating (eta, eta_H) from the stage field, design 3
                     if (pe_on)
-                        (*eQe)(j,k) += BW[s]*dt_em*f_e*pe_heat_cell(*eBs, eta, eta_H, dx_cell(2), dy_cell(2), j, k);
+                        // ORIGINAL (pre-2026-11-29):
+                        // (*eQe)(j,k) += BW[s]*dt_em*f_e*pe_heat_cell(*eBs, eta, eta_H, dx_cell(2), dy_cell(2), j, k);
+                        // NEW (2026-11-29): Ohmic all to electrons, hyper-resistive share f_eH. At f_eH = 1 the original
+                        // single call (one fused rounding of the eta_H term; the split sum differs in the last bit)
+                        if (f_eH == 1.0)
+                            (*eQe)(j,k) += BW[s]*dt_em*pe_heat_cell(*eBs, eta, eta_H, dx_cell(2), dy_cell(2), j, k);
+                        else
+                            (*eQe)(j,k) += BW[s]*dt_em*(pe_heat_cell(*eBs, eta, 0.0, dx_cell(2), dy_cell(2), j, k)
+                                                        + f_eH*pe_heat_cell(*eBs, 0.0, eta_H, dx_cell(2), dy_cell(2), j, k));
                     if (efb_log)
                     {
                         (*eJE)(j,k) += BW[s]*efb_JE(*eBs, *eE, j, k);

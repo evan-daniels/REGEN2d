@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pe_input.py OUT key=value ... -- write a CentPack input file for the electron-pressure tests (docs/pe_design.md 7).
 Keys (defaults in DEF): x0 x1 y0 y1 J K L tf dt cfl alpha gamma problem eta di sB sBz etaH cw de cwi Te_Ti f_e np.
-par_count is 12 unless par=10 is given (then Te_Ti and f_e are left out)."""
+par_count is 12 unless par=10 is given (then Te_Ti and f_e are left out). Slot 11 (key f_e) is f_eH since 2026-11-29."""
 import math, sys
 TWO_PI = 2 * math.pi
 DEF = dict(x0=0.0, x1=TWO_PI, y0=0.0, y1=TWO_PI, J=32, K=32, L=9, tf=0.02, dt=0.01, cfl=0.35, alpha=1.3,
@@ -23,7 +23,8 @@ rows = [("x_left", v["x0"]), ("x_right", v["x1"]), ("y_bottom", v["y0"]), ("y_to
         ("c_whistler_inertia", v["cwi"])]
 if int(v["par"]) > 10:
     rows += [("Te_Ti - initial T_e/T_i, 0 = electron pressure off (L = 8)", v["Te_Ti"]),
-             ("f_e - share of eta, eta_H heating to electrons", v["f_e"])]
+             # ORIGINAL (pre-2026-11-29): ("f_e - share of eta, eta_H heating to electrons", v["f_e"])]
+             ("f_eH - share of eta_H heating to electrons (Ohmic: all to electrons)", v["f_e"])]   # NEW (2026-11-29)
 with open(sys.argv[1], "w") as f:
     for name, val in rows:
         f.write(f"{name}\n{val!r}\n" if isinstance(val, float) else f"{name}\n{val}\n")

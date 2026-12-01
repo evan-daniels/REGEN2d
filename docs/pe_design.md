@@ -131,8 +131,8 @@ it.
 
 | source | goes to | discrete per-cell amount (summed over sub-steps s, Butcher weights b_s) |
 |---|---|---|
-| Ohmic ηJ² | electrons (resistivity is electron–ion friction) | Q^η_jk = f_e Δt_em Σ b_s η A[\|J^c_s\|²]_jk |
-| hyper-resistive η_H\|∇J\|² | electrons (electron viscosity) | Q^H_jk = f_e Δt_em Σ b_s η_H A[\|∇_h J^c_s\|²]_jk |
+| Ohmic ηJ² | electrons (resistivity is electron–ion friction) | Q^η_jk = Δt_em Σ b_s η A[\|J^c_s\|²]_jk (all of it) |
+| hyper-resistive η_H\|∇J\|² | electrons (electron viscosity) | Q^H_jk = f_eH Δt_em Σ b_s η_H A[\|∇_h J^c_s\|²]_jk |
 | EM upwind dissipation, R_RK | ions (stays in p − p_e) | — |
 | fluid central-scheme dissipation (shocks) | ions (already in e_f) | — |
 
@@ -149,7 +149,13 @@ Entropy source, applied in `efb_apply` together with Q:
 
     (n s_e)_jk += (γ−1) n_jk^{1−γ} (Q^η + Q^H)_jk
 
-f_e = parameters(11) (default 1) is the fraction of physical dissipation that goes to electrons.
+f_eH = parameters(11) (default 1) is the fraction of the hyper-resistive heating that goes to electrons; Ohmic
+heating always goes to electrons.
+
+*Changed 2026-11-29.* Until then the same slot was f_e, the electron share of both η and η_H heating
+(Q^η and Q^H each carried a factor f_e). Inputs with slot 11 = 1 give bit-identical results under either meaning.
+An old input with f_e < 1 now means f_eH < 1 with all Ohmic heating to electrons, so the GEM run at f_e = 0.17
+(2026-11-29, `docs/results/results.md`) is not reproduced by the same input file.
 
 Keep η = η_H = 0 in the barotropic test: any heating makes s_e non-uniform and legitimately produces a battery.
 
@@ -234,7 +240,7 @@ Momentum is unchanged. The fluid already feels −∇p with the total p. E_pe ad
 | slot | name | default | meaning |
 |---|---|---|---|
 | parameters(10) | Te_Ti | 0 (also when par_count < 11) | initial T_e/T_i. 0 means off. GEM uses 0.2 |
-| parameters(11) | f_e | 1 | fraction of η and η_H heating given to electrons |
+| parameters(11) | f_eH | 1 | fraction of η_H heating given to electrons; Ohmic heating all to electrons (was f_e, the share of both, until 2026-11-29; see §3) |
 
 - **L = 9 is required if and only if Te_Ti > 0.** Any other combination aborts with a message. L = 8 with Te_Ti = 0
   is the v0.1 code path.
