@@ -203,6 +203,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
     static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
     static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
+    static doublearray2d *eHq0 = 0, *eHf = 0;  // NEW (2026-11-29): design 9.2 (see efb_substep)
     const double gam_e = parameters(0);
     if (pe_on && Epe == 0)
     {
@@ -220,6 +221,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eQe)(j,k) = 0.0;
         eDH = new doublearray2d(J+4,K+4); eDs = new doublearray2d(J+4,K+4);
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eDH)(j,k) = (*eDs)(j,k) = 0.0;
+        // NEW (2026-11-29): design 9.2, n s_e at the sub-step start and the e_f Hall-transport accumulator
+        eHq0 = new doublearray2d(J+4,K+4); eHf = new doublearray2d(J+4,K+4);
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eHq0)(j,k) = (*eHf)(j,k) = 0.0;
         // ORIGINAL (pre-2026-11-29):
         // if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
         // NEW (2026-11-29):
@@ -270,7 +274,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                 }
             }
         // NEW (2026-11-20): E_pe from the cell n, n s_e at the freeze time
-        if (pe_on) pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        // ORIGINAL (2026-11-20 to 2026-11-29):
+        // if (pe_on) pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        // NEW (2026-11-29): E_pe = M^T G is recomputed per EM stage by pe_hall_stage (design 9.2), in efb_substep
     };
 
     // ------------------------------------------------------------------------
@@ -534,13 +540,37 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 2; k < K+2; k++)
             for (j = 2; j < J+2; j++)
             { (*eW0)(j,k) = efb_w(*eB0, Pn, j, k); (*eDiv)(j,k) = 0.0; (*eJE)(j,k) = 0.0; (*eWd)(j,k) = 0.0; }
+        // NEW (2026-11-29): design 9.2, n s_e base state of the sub-step
+        if (pe_on) for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) (*eHq0)(j,k) = un(j,k,8);
         for (int s = 0; s < 3; s++)
         {
             efb_snap(*eBs, false);
             if (efb_log) efb_snap(Pn, true);
+            // NEW (2026-11-29): design 9.2, E_pe = M^T G and the Hall rates from the stage Bz and n s_e (n frozen)
+            if (pe_on) pe_hall_stage(un, gam_e, di, alpha, dx_cell(2), dy_cell(2), walls ? 1 : 0, *Epe, *Prs, *Pre);
             efb_edge = eE;
             em_rhs(BW[s]);
             efb_edge = 0;
+            // NEW (2026-11-29): design 9.2, n s_e takes the same Shu-Osher stage as B (so the sub-step change is
+            // dt_em sum_s b_s Rq_s), e_f accumulates dt_em b_s (phi Rq - A[J^c.E_pe]); PE_BAT per stage likewise.
+            // em_stage below fills the ghosts of n s_e (boundary_conditions on un).
+            if (pe_on)
+            {
+                for (k = 2; k < K+2; k++)
+                    for (j = 2; j < J+2; j++)
+                    {
+                        (*eHf)(j,k) += BW[s]*dt_em*(*Pre)(j,k);
+                        un(j,k,8) = A0[s]*(*eHq0)(j,k) + A1[s]*(un(j,k,8) + dt_em*(*Prs)(j,k));
+                    }
+                if (pe_bat_field)
+                    for (k = 2; k < K+2; k++)
+                        for (j = 2; j < J+2; j++)
+                        {
+                            double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+                            double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+                            (*pe_bat_field)(j,k) += BW[s]*dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
+                        }
+            }
             if (efb_log)
             {
                 for (k = 2; k < K+2; k++)
@@ -717,14 +747,15 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
 
             // NEW (2026-11-29): PE_BAT, the E_pe part of Cz_em over this sub-step (E_pe frozen in the half step, so the
             // three SSP-RK3 stages integrate it exactly as dt_em x rate); wall y-faces carry no Ex, as in C_flux_em
-            if (pe_on && pe_bat_field)
-                for (k = 2; k < K+2; k++)
-                    for (j = 2; j < J+2; j++)
-                    {
-                        double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
-                        double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
-                        (*pe_bat_field)(j,k) += dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
-                    }
+            // ORIGINAL (2026-11-29, before design 9.2; E_pe now changes per stage, so PE_BAT accumulates in efb_substep):
+            // if (pe_on && pe_bat_field)
+            //     for (k = 2; k < K+2; k++)
+            //         for (j = 2; j < J+2; j++)
+            //         {
+            //             double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+            //             double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+            //             (*pe_bat_field)(j,k) += dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
+            //         }
             nsub++;
             t_em += dt_em;
         }
@@ -819,6 +850,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         // NEW (2026-11-24): hyper-resistive energy flux divergence (design 3.1), e_f only
         if (pe_on && eta_H > 0.0)
             for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eDH)(j,k)); (*eDH)(j,k) = 0.0; }
+        // NEW (2026-11-29): Hall transport of electron energy, design 9.2 (replaces the enthalpy flux of the fluid step)
+        if (pe_on)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eHf)(j,k)); (*eHf)(j,k) = 0.0; }
         if (pe_on)
             for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
             {
@@ -864,10 +898,14 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     // tests/test_pe_hall.sh on problem 7.
     if (pe_on && getenv("PE_HALL_TEST"))
     {
-        reconstruction_2d_SD2(un, u_N, u_S, u_E, u_W, dx_cell, dx_interface, dy_cell, dy_interface, alpha);
-        pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
-        pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
-        pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        // ORIGINAL (2026-11-29, before design 9.2):
+        // reconstruction_2d_SD2(un, u_N, u_S, u_E, u_W, dx_cell, dx_interface, dy_cell, dy_interface, alpha);
+        // pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
+        // pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        // pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        // NEW (2026-11-29): design 9.2. Prs = -div F_s, Pre = phi Rq - A[J^c.E_pe] (pe_hall_stage), so B = Pre + JE with JE
+        // from efb_JE (independent of pe_hall_stage's own edge booking); A - B must be round-off
+        pe_hall_stage(un, gam_e, di, alpha, dx_cell(2), dy_cell(2), walls ? 1 : 0, *Epe, *Prs, *Pre);
         efb_snap(*eT, false);
         doublearray3d Et(J+4,K+4,3);   // edge-field layout of efb_JE: 0 Ez nodes, 1 Ey x-faces, 2 Ex y-faces
         for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++)
@@ -875,7 +913,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         if (walls) for (j = 0; j < J+4; j++) Et(j,1,2) = Et(j,K+1,2) = 0.0;
         char fn[40]; sprintf(fn, "hall_test_p%03d.txt", id);
         FILE* f = fopen(fn, "w");
-        fprintf(f, "# j_global k A B Re JE (cells, 0-based)\n");
+        fprintf(f, "# j_global k A B Re JE (cells, 0-based); Re = e_f Hall rate beside Q (design 9.2)\n");
         for (k = 2; k < K+2; k++)
             for (j = 2; j < J+2; j++)
             {
@@ -910,13 +948,14 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
         { Ekeep(j,k) = ef_c(j,k); Et0(j,k) = Pc(j,k) + Pl(j,k); }
         // NEW (2026-11-20): Hall flux of n s_e and the electron enthalpy flux of e_f (B frozen: one face J per step)
-        if (pe_on)
-        {
-            pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
-            pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
-            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
-            { C0(j,k,8) += dt_fluid*(*Prs)(j,k); Et0(j,k) += (*Pre)(j,k); }
-        }
+        // ORIGINAL (2026-11-20 to 2026-11-29); NEW (2026-11-29): the Hall transport is in the EM sub-cycle (design 9.2)
+        // if (pe_on)
+        // {
+        //     pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
+        //     pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        //     for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        //     { C0(j,k,8) += dt_fluid*(*Prs)(j,k); Et0(j,k) += (*Pre)(j,k); }
+        // }
     }
     for (int n = 0; n < n_fluid; n++)
     {
@@ -936,12 +975,13 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) for (l = 0; l < 3; l++) C1(j,k,l+1) += (*eDm)(j,k,l);
         efl_rhs(Pc, Pl);
         // NEW (2026-11-20): electron Hall and enthalpy fluxes at the stage-1 state
-        if (pe_on)
-        {
-            pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
-            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
-            { C1(j,k,8) += dt_fluid*(*Prs)(j,k); Pc(j,k) += (*Pre)(j,k); }
-        }
+        // ORIGINAL (2026-11-20 to 2026-11-29); NEW (2026-11-29): the Hall transport is in the EM sub-cycle (design 9.2)
+        // if (pe_on)
+        // {
+        //     pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        //     for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        //     { C1(j,k,8) += dt_fluid*(*Prs)(j,k); Pc(j,k) += (*Pre)(j,k); }
+        // }
     }
     for (int n = 0; n < n_fluid; n++)
     {

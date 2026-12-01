@@ -13,6 +13,9 @@
 //                   Jx_xf(j,k) at (j+1/2, k), Jy_yf(j,k) at (j, k+1/2); Jy = 0 on the wall faces.
 //   pe_fluid_rhs    Hall part of the n s_e flux, -d_i s_e J_n (upwind on the reconstructed s_e), and the electron
 //                   enthalpy flux -d_i H_e J_n/n (NEW 2026-11-29; was -d_i H_e J_n) added to the e_f equation (design 4.1, 4.2); rates per cell.
+//   pe_hall_stage   NEW (2026-11-29, design 9.2): the consistent Hall transport per EM stage. It replaces pe_edge_field
+//                   (E_pe = M^T G) and pe_fluid_rhs (the Hall flux of n s_e moves into the EM sub-cycle); both are kept,
+//                   unused by the step, for reference.
 //   pe_heat_cell    eta A[|J^c|^2] + eta_H A[|grad_h J^c|^2] per cell from the compact J of a 3-component CT
 //                   snapshot B (0 Bx x-faces, 1 By y-faces, 2 Bz cells), uniform mesh (design 3).
 //
@@ -190,4 +193,94 @@ void CENTPACK::pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, co
     for (k = 2; k < K+2; k++)
         for (j = 2; j < J+2; j++)
             D(j,k) = -(F(j,k) - F(j-1,k))/dx - (G(j,k) - G(j,k-1))/dy;
+}
+
+// NEW (2026-11-29): consistent Hall transport (design 9.2), one EM stage. From the stage state un (n frozen, n s_e and
+// Bz at the stage) on a uniform mesh:
+//   J_n  on the fluid faces = M J^c (pe_face_current: 4-point average of the compact current)
+//   F_s  = -d_i J_n s^up            Hall flux of n s_e, s^up = upwind reconstructed s_e (minmod3, alpha)
+//   G    = -d_i s^up (phi_R - phi_L)/h,  phi = n^{gamma-1}/(gamma-1), so phi_R F_s - phi_L F_s = h J_n G per face
+//   E_pe = M^T G                     Ex on y-faces (component 0), Ey on x-faces (component 1), interior edges only
+//   Rq   = -div F_s                  rate of n s_e
+//   Ref  = phi Rq - A[J^c.E_pe]      e_f rate beside the exchange Q: Q books the E_pe work on the edges (A[.] as
+//                                    efb_JE), Ref moves it to where phi Rq puts it. Ref sums to zero (summation by
+//                                    parts through M), so it is -div X of a conservative 3x3-stencil flux X (9.2 step 5,
+//                                    with F_e = phibar F_s + X folded in).
+// Walls (ywall = 1): J_n = F_s = G = 0 on the wall y-faces, Ex = 0 on the wall edges (as in C_flux_em).
+void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const double& di, const double& alpha,
+    const double& dx, const double& dy, const int& ywall, doublearray3d& E_pe, doublearray2d& Rq, doublearray2d& Ref)
+{
+    long J = un.getIndex1Size() - 4;
+    long K = un.getIndex2Size() - 4;
+    long j, k;
+    const double g1 = gamma - 1.0;
+    doublearray2d Jx(J+4,K+4), Jy(J+4,K+4);
+    pe_face_current(un, dx, dy, ywall, Jx, Jy);
+
+    // reconstruction of n and q = n s_e (as reconstruction_2d_SD2 on a uniform mesh), cells 1..J+2, 1..K+2
+    doublearray2d nE(J+4,K+4), nW(J+4,K+4), nN(J+4,K+4), nS(J+4,K+4), qE(J+4,K+4), qW(J+4,K+4), qN(J+4,K+4), qS(J+4,K+4);
+    doublearray2d phi(J+4,K+4);
+    for (k = 1; k < K+3; k++)
+        for (j = 1; j < J+3; j++)
+        {
+            for (int c = 0; c < 2; c++)
+            {
+                const long l = c ? 8 : 0;
+                double ux = minmod3(alpha*(un(j+1,k,l) - un(j,k,l))/dx, (un(j+1,k,l) - un(j-1,k,l))/(2.0*dx), alpha*(un(j,k,l) - un(j-1,k,l))/dx);
+                double uy = minmod3(alpha*(un(j,k+1,l) - un(j,k,l))/dy, (un(j,k+1,l) - un(j,k-1,l))/(2.0*dy), alpha*(un(j,k,l) - un(j,k-1,l))/dy);
+                doublearray2d& E = c ? qE : nE; doublearray2d& W = c ? qW : nW;
+                doublearray2d& N = c ? qN : nN; doublearray2d& S = c ? qS : nS;
+                E(j,k) = un(j,k,l) + 0.5*dx*ux; W(j,k) = un(j,k,l) - 0.5*dx*ux;
+                N(j,k) = un(j,k,l) + 0.5*dy*uy; S(j,k) = un(j,k,l) - 0.5*dy*uy;
+            }
+            phi(j,k) = pow(un(j,k,0), g1)/g1;
+        }
+
+    // faces: x-face (j+1/2, k) j = 1..J+1, k = 1..K+2; y-face (j, k+1/2) j = 1..J+2, k = 1..K+1
+    doublearray2d Fx(J+4,K+4), Gx(J+4,K+4), Fy(J+4,K+4), Gy(J+4,K+4);
+    for (k = 0; k < K+4; k++)
+        for (j = 0; j < J+4; j++)
+            Fx(j,k) = Gx(j,k) = Fy(j,k) = Gy(j,k) = 0.0;
+    auto sup = [&](double Jn, double nL, double qL, double nR, double qR) { return (-di*Jn >= 0.0) ? qL/nL : qR/nR; };
+    for (k = 1; k < K+3; k++)
+        for (j = 1; j < J+2; j++)
+        {
+            double s = sup(Jx(j,k), nE(j,k), qE(j,k), nW(j+1,k), qW(j+1,k));
+            Fx(j,k) = -di*Jx(j,k)*s;
+            Gx(j,k) = -di*s*(phi(j+1,k) - phi(j,k))/dx;
+        }
+    for (k = 1; k < K+2; k++)
+        for (j = 1; j < J+3; j++)
+        {
+            double s = sup(Jy(j,k), nN(j,k), qN(j,k), nS(j,k+1), qS(j,k+1));
+            Fy(j,k) = -di*Jy(j,k)*s;
+            Gy(j,k) = -di*s*(phi(j,k+1) - phi(j,k))/dy;
+        }
+    if (ywall == 1)
+        for (j = 0; j < J+4; j++)
+            Fy(j,1) = Fy(j,K+1) = Gy(j,1) = Gy(j,K+1) = 0.0;
+
+    // E_pe = M^T G on the edges the interior update reads (C_flux_em: Ey j = 1..J+1, k = 2..K+1; Ex j = 2..J+1, k = 1..K+1)
+    for (k = 0; k < K+4; k++)
+        for (j = 0; j < J+4; j++)
+            E_pe(j,k,0) = E_pe(j,k,1) = E_pe(j,k,2) = 0.0;
+    for (k = 2; k < K+2; k++)
+        for (j = 1; j < J+2; j++)
+            E_pe(j,k,1) = 0.25*(Gy(j,k-1) + Gy(j,k) + Gy(j+1,k-1) + Gy(j+1,k));
+    for (k = 1; k < K+2; k++)
+        for (j = 2; j < J+2; j++)
+            E_pe(j,k,0) = 0.25*(Gx(j-1,k) + Gx(j,k) + Gx(j-1,k+1) + Gx(j,k+1));
+    if (ywall == 1)
+        for (j = 0; j < J+4; j++)
+            E_pe(j,1,0) = E_pe(j,K+1,0) = 0.0;
+
+    // rates per interior cell; edge work booked half to each adjacent cell, as efb_JE (qc, qd)
+    auto qc = [&](long jj, long kk) { return -(un(jj+1,kk,6) - un(jj,kk,6))/dx*E_pe(jj,kk,1); };
+    auto qd = [&](long jj, long kk) { return  (un(jj,kk+1,6) - un(jj,kk,6))/dy*E_pe(jj,kk,0); };
+    for (k = 2; k < K+2; k++)
+        for (j = 2; j < J+2; j++)
+        {
+            Rq(j,k)  = -(Fx(j,k) - Fx(j-1,k))/dx - (Fy(j,k) - Fy(j,k-1))/dy;
+            Ref(j,k) = phi(j,k)*Rq(j,k) - (0.5*(qc(j,k) + qc(j-1,k)) + 0.5*(qd(j,k) + qd(j,k-1)));
+        }
 }

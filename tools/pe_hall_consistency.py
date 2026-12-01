@@ -5,6 +5,7 @@ Per cell, with the code's operators (pe_face_current, reconstruction_2d_SD2 + mi
 efb_JE qc/qd), at fixed n:
   A = n^(gamma-1) R_s/(gamma-1)   electron energy change implied by the Hall flux of n s_e
   B = R_e + A[J.E_pe]             what e_f receives for electrons
+NEW (2026-11-29): --sec9 RUN T, the same per-cell test for the scheme of design 9.2 (see ops9).
 Printed twice: with the enthalpy flux as coded (H_e J_n) and corrected (H_e J_n / n). Points: the p_i minimum and
 any (x, y) given; then statistics binned by the s_e jump. Analysis only.
 """
@@ -63,6 +64,44 @@ def ops(n, pe, bz, h, hy, G, di, alpha):
     D = A - B
     
     return A, B, Re, JE, Rs
+# NEW (2026-11-29): the scheme of design 9.2 (pe_hall_stage). x periodic, y walls (GEM): the y ghost rows mirror the
+# interior (as boundary_conditions), J_n, F_s and G vanish on the wall y-faces (rows 1 and K+1 of the padded arrays),
+# Ex vanishes on the wall edges. A = phi Rq, B = Re + JE with Re = phi Rq - A[J^c.E_pe] booked as in pe_hall_stage and
+# JE from the efb_JE replica (qc, qd), so A - B tests the edge booking and sum Re tests M^T against M.
+def ops9(n, pe, bz, h, hy, G, di, alpha):
+    g1 = G - 1.0; s = pe/n**G; q = n*s; phi = n**g1/g1
+    Ky = n.shape[1]; wall = np.zeros(n.shape, bool); wall[:, 1] = wall[:, Ky - 3] = True   # y-face rows 1 and K+1
+    BzN = 0.25*(bz + sh(bz, 1, 0) + sh(bz, 0, 1) + sh(bz, 1, 1))
+    Jx = (BzN - sh(BzN, 0, -1))/hy; Jy = np.where(wall, 0.0, -(BzN - sh(BzN, -1, 0))/h)
+    def minmod(a, b): return 0.5*(np.sign(a) + np.sign(b))*np.minimum(abs(a), abs(b))
+    def rec(u):
+        ux = minmod(alpha*(sh(u, 1, 0) - u)/h, minmod((sh(u, 1, 0) - sh(u, -1, 0))/(2*h), alpha*(u - sh(u, -1, 0))/h))
+        uy = minmod(alpha*(sh(u, 0, 1) - u)/hy, minmod((sh(u, 0, 1) - sh(u, 0, -1))/(2*hy), alpha*(u - sh(u, 0, -1))/hy))
+        return u + 0.5*h*ux, u - 0.5*h*ux, u + 0.5*hy*uy, u - 0.5*hy*uy
+    nE, nW, nN, nS = rec(n); qE, qW, qN, qS = rec(q)
+    sx = np.where(-di*Jx >= 0, qE/nE, sh(qW, 1, 0)/sh(nW, 1, 0))
+    sy = np.where(-di*Jy >= 0, qN/nN, sh(qS, 0, 1)/sh(nS, 0, 1))
+    Fx = -di*Jx*sx; Gx = -di*sx*(sh(phi, 1, 0) - phi)/h
+    Fy = -di*Jy*sy; Gy = np.where(wall, 0.0, -di*sy*(sh(phi, 0, 1) - phi)/hy)
+    Ey = 0.25*(sh(Gy, 0, -1) + Gy + sh(Gy, 1, -1) + sh(Gy, 1, 0))
+    Ex = np.where(wall, 0.0, 0.25*(sh(Gx, -1, 0) + Gx + sh(Gx, -1, 1) + sh(Gx, 0, 1)))
+    Rq = -(Fx - sh(Fx, -1, 0))/h - (Fy - sh(Fy, 0, -1))/hy
+    qc = -(sh(bz, 1, 0) - bz)/h*Ey; qd = (sh(bz, 0, 1) - bz)/hy*Ex
+    JE = 0.5*(qc + sh(qc, -1, 0)) + 0.5*(qd + sh(qd, 0, -1))
+    A = phi*Rq; Re = A - JE                    # pe_hall_stage's Ref
+    return A, Re + JE, Re, JE, Rq
+if len(sys.argv) > 1 and sys.argv[1] == "--sec9":
+    run, T = sys.argv[2], float(sys.argv[3])
+    G, di, alpha = 1.666666667, 1.0, 1.3; g1 = G - 1
+    R = Run(run); f = R.frame(T); h, hy = R.dx, R.dy
+    pad = lambda a: np.pad(np.pad(a, ((2, 2), (0, 0)), mode="wrap"), ((0, 0), (2, 2)), mode="symmetric")
+    n = pad(R.field("rho", f)); pe = pad(R.field("pe", f)); bz = pad(R.field("b3", f)); pi = pad(R.field("p", f)) - pe
+    A, B, Re, JE, Rq = ops9(n, pe, bz, h, hy, G, di, alpha); I = (slice(2, -2), slice(2, -2))
+    D = (A - B)[I]
+    print(f"== {run}  t = {T:g}  (design 9.2 operators; analysis replica)")
+    print(f"   max|A - B| {abs(D).max():.3e}   max|A| {abs(A[I]).max():.3e}   max|A - B|/max|A| {abs(D).max()/abs(A[I]).max():.2e}")
+    print(f"   |sum Re dA|/sum|Re dA| {abs(Re[I].sum())/abs(Re[I]).sum():.2e}   max per-cell |A - B|/[p_i/(g-1)] {abs(D/(pi[I]/g1)).max():.2e}")
+    sys.exit(0)
 # NEW (2026-11-29): --mms, unit test on manufactured periodic fields with J != 0 (tests/test_pe_hall.sh).
 # Requires |A - B| to converge at first order with the corrected flux (observed order >= 0.8 on each doubling,
 # N = 64..512; 32 -> 64 is pre-asymptotic, order 0.77) and the old flux to fail (no convergence: error ratio < 1.2). Exit 0 = pass.

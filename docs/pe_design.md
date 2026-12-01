@@ -450,3 +450,42 @@ What would have to give if any of these were dropped:
   to round-off (not truncation), on 1 and 4 ranks, periodic and walled.
 - **Rerun** barotropic (§7.2), battery convergence (§7.3), the d_e = 0 Formulation B check and the entropy budget,
   then GEM with f_e = 1 and f_e = 0.17.
+
+### 9.4 Implementation (2026-11-29)
+
+- **`pe_hall_stage`** (`electron_pressure.cc`) implements steps 1–5 for one EM stage.
+  - Inputs: the stage state (n frozen; n s_e and B_z at the stage).
+  - Outputs: E_pe = M^T G; Rq = −div F_s; Ref = φ Rq − A[J^c·E_pe].
+  - The reconstruction of n and n s_e is that of `reconstruction_2d_SD2` on a uniform mesh.
+- **Step 5 in direct form.** The step adds Ref to e_f. Ref equals −div(F_e − φ̄F_s) = −div X, and its box sum is zero
+  by summation by parts through M. So it is the conservative 3×3 transfer of step 5, computed as its divergence; no
+  explicit face flux X is needed.
+- **Electron/ion booking.** The edge work A[J^c·E_pe] reaches e_f through Q, and Ref adds φ Rq minus that same edge
+  work. The electron share of the e_f change is therefore φ Rq per cell, up to R_RK.
+- **Step 6, in `efb_substep`.**
+  - Per stage: `pe_hall_stage`, then `em_rhs` (C_flux_em adds E_pe), then n s_e ← a_0 (n s_e)_0 + a_1 (n s_e + Δt_em Rq),
+    the same Shu-Osher stage as B.
+  - e_f accumulates Δt_em b_s Ref and receives it in `efb_apply`.
+  - `PE_BAT` accumulates Δt_em b_s (−curl E_pe) per stage.
+- **Fluid step.** The Hall flux of n s_e and the enthalpy flux of e_f are removed from the fluid step; the lines are
+  kept commented. The fluid step still advects n s_e with v.
+- **No longer called by the step:** `pe_edge_field` and `pe_fluid_rhs`, both kept for reference.
+- **Walls.** J_n, F_s and G are zero on the wall y-faces, and Ex is zero on the wall edges, as in C_flux_em. The compact
+  J_x on a wall edge is zero (B_z is even), so the summation by parts holds with walls.
+  - With uniform s_e, the curl of M^T G is not zero in the first cell row: G is zero on the wall faces and Ex is
+    forced to zero. A wall-adjacent battery remains for uniform s_e. The old scheme had the analogous one, from
+    Ex = 0 on the wall edge.
+- **Offline checks** (random periodic fields, a NumPy replica of `pe_hall_stage`):
+  - Σ φ Rq − Σ A[J^c·E_pe]: 1e-17 relative.
+  - Σ Ref / Σ|Ref|: 2e-17.
+  - max|curl E_pe| for uniform s_e: 1e-16.
+  - `tools/pe_hall_consistency.py --sec9` on a walled GEM snapshot: A − B 1.6e-16 relative.
+- **Tests.** `tests/test_pe_hall.sh` now requires A − B and Σ Ref at round-off (it previously required first-order
+  convergence of A − B).
+
+## 10. Open issues
+
+- **Wall-row battery with uniform s_e (§9.4).** With conducting walls, E_pe = M^T G has a nonzero curl in the cell
+  row next to each wall even when s_e is uniform: G is zero on the wall faces, and Ex is forced to zero on the wall
+  edges. A spurious battery B_z therefore appears along the walls. **Fix before any magnetogenesis setup that uses
+  conducting walls.** Periodic setups are not affected.
