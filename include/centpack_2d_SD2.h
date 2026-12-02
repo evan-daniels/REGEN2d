@@ -96,6 +96,7 @@ namespace CENTPACK
 	double pe_heat_cell(const doublearray3d& B, const double& eta, const double& eta_H, const double& dx, const double& dy, const long& a, const long& b);
 	void pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, const double& dx, const double& dy, const int& ywall, doublearray2d& D);   // NEW (2026-11-24)
 	void pe_hall_stage(const doublearray3d& un, const double& gamma, const double& di, const double& alpha, const double& dx, const double& dy, const int& ywall, doublearray3d& E_pe, doublearray2d& Rq, doublearray2d& Ref);   // NEW (2026-11-29), design 9.2
+	void pe_grad_field(const doublearray3d& un, const double& gamma, const double& di, const double& dx, const double& dy, doublearray3d& E_pe);   // NEW (2026-12-01), PE_NOBAT twin runs
 
 	double hyper_em(const doublearray3d& B1_xf, const doublearray3d& B2_yf, const doublearray3d& un, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& eta_H, doublearray3d& E_hyper);
 

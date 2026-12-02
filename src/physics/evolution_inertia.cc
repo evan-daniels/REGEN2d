@@ -206,6 +206,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
     static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
     static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
+    static bool pe_nobat = false;               // NEW (2026-12-01): PE_NOBAT twin runs
     static doublearray2d *eHq0 = 0, *eHf = 0;  // NEW (2026-11-29): design 9.2 (see efb_substep)
     const double gam_e = parameters(0);
     if (pe_on && Epe == 0)
@@ -232,6 +233,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         // NEW (2026-11-29):
         if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, Ohmic heating to electrons, f_eH = %g\n", Te_Ti, f_eH);
         // NEW (2026-11-29): PE_BAT=1 (environment) accumulates the battery source -int curl(E_pe) dt; diagnostic only
+        // NEW (2026-12-01): PE_NOBAT=1 (environment) removes the battery part of E_pe for twin runs; off by default
+        pe_nobat = (getenv("PE_NOBAT") != 0);
+        if (pe_nobat && id == 0) printf("IHMHD2d: PE_NOBAT on, battery part of E_pe removed (gradient part only)\n");
         if (getenv("PE_BAT"))
         {
             pe_bat_field = new doublearray2d(J+4,K+4);
@@ -551,6 +555,8 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
             if (efb_log) efb_snap(Pn, true);
             // NEW (2026-11-29): design 9.2, E_pe = M^T G and the Hall rates from the stage Bz and n s_e (n frozen)
             if (pe_on) pe_hall_stage(un, gam_e, di, alpha, dx_cell(2), dy_cell(2), walls ? 1 : 0, *Epe, *Prs, *Pre);
+            // NEW (2026-12-01): PE_NOBAT twin runs, the field sees only the gradient part of E_pe (no battery)
+            if (pe_on && pe_nobat) pe_grad_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
             efb_edge = eE;
             em_rhs(BW[s]);
             efb_edge = 0;

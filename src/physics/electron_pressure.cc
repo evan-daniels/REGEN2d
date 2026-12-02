@@ -319,3 +319,34 @@ void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const
             Ref(j,K+1) += phi(j,K+1)*Fy(j,K+1)/dy;
         }
 }
+
+// NEW (2026-12-01): PE_NOBAT=1 twin runs (design 10.2, validation iv). The gradient part of E_pe alone,
+//   E = -grad Psi,  Psi = d_i s_e phi = d_i T_e/(gamma-1),
+// with Psi at the cell corners (4-cell average), so the discrete curl is zero to round-off and no battery acts on B.
+// Edges as pe_hall_stage: Ey on x-faces (component 1) j = 1..J+1, k = 2..K+1; Ex on y-faces (component 0)
+// j = 2..J+1, k = 1..K+1. With walls the corner Psi on a wall is the wall-row Psi (even ghosts), so the wall Ex is the
+// design 10.1 wall rule. Overwrites E_pe only; Rq and Ref keep the full E_pe (their energy sums stay exact).
+void CENTPACK::pe_grad_field(const doublearray3d& un, const double& gamma, const double& di, const double& dx,
+    const double& dy, doublearray3d& E_pe)
+{
+    long J = un.getIndex1Size() - 4;
+    long K = un.getIndex2Size() - 4;
+    long j, k;
+    const double g1 = gamma - 1.0;
+    doublearray2d Psi(J+4,K+4), Pc(J+4,K+4);
+    for (k = 1; k < K+3; k++)
+        for (j = 1; j < J+3; j++)
+            Psi(j,k) = di*(un(j,k,8)/un(j,k,0))*pow(un(j,k,0), g1)/g1;
+    for (k = 1; k < K+2; k++)
+        for (j = 1; j < J+2; j++)
+            Pc(j,k) = 0.25*(Psi(j,k) + Psi(j+1,k) + Psi(j,k+1) + Psi(j+1,k+1));   // corner (j+1/2, k+1/2)
+    for (k = 0; k < K+4; k++)
+        for (j = 0; j < J+4; j++)
+            E_pe(j,k,0) = E_pe(j,k,1) = 0.0;
+    for (k = 2; k < K+2; k++)
+        for (j = 1; j < J+2; j++)
+            E_pe(j,k,1) = -(Pc(j,k) - Pc(j,k-1))/dy;
+    for (k = 1; k < K+2; k++)
+        for (j = 2; j < J+2; j++)
+            E_pe(j,k,0) = -(Pc(j,k) - Pc(j-1,k))/dx;
+}
