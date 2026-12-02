@@ -120,9 +120,15 @@ int CENTPACK::centpack_2d_SD2(int id, int p)
 		}
 
 	// reconnection (problem 1): conducting walls in y; Orszag-Tang (problem 0): periodic
-	int ywalls = ((int) parameters(1) == 1);
+	// ORIGINAL (pre-2026-12-01):
+	// int ywalls = ((int) parameters(1) == 1);
+	//
+	// if (ywalls)
+	// {
+	// NEW (2026-12-01): problem 10 (barotropic with walls, B = 0) has the walls but not the GEM flux function
+	int ywalls = ((int) parameters(1) == 1 || (int) parameters(1) == 10);
 
-	if (ywalls)
+	if ((int) parameters(1) == 1)
 	{
 		// GEM / reconnection: seed faces from the flux function at cell corners,
 		//   Bx = d(psi)/dy,  By = -d(psi)/dx   ->  discrete div B = 0 to round-off.

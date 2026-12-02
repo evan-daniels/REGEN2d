@@ -158,5 +158,11 @@ Further results from these runs:
 - **Wall-row artifact** (`docs/pe_design.md` §10). In the two cell rows next to each wall the accumulated source
   reaches 1.38 at t = 40 (f_eH = 0.17), while B_z there stays below 2e-2. It does not visibly affect the reconnection
   numbers above, but it would affect battery measurements near the walls.
+  **Affected (2026-12-01):** these wall-row `PE_BAT` values come from the pre-§10.1 wall treatment, which had two
+  wall errors: the zeroed gradient part of E_pe on the wall edges (§10.1) and the zeroed wall-face Hall current, which
+  made the wall-row n s_e change even with uniform s_e and fed back on B_z (§10.1a; unstable from round-off in a walled
+  barotropic test). Treat the wall-row values, and any battery number that includes them, as artifacts of that
+  treatment. Rows away from the walls are not affected by the §10.1 wall Ex directly; whether the wall-row feedback
+  changed them in these runs is not measured.
 - **Open question.** The η_H = 1e-3 pair is the next test: does the sensitivity shrink with less hyper-resistive
   heating?

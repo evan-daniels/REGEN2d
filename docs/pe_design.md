@@ -489,8 +489,9 @@ What would have to give if any of these were dropped:
   row next to each wall even when s_e is uniform: G is zero on the wall faces, and Ex is forced to zero on the wall
   edges. A spurious battery B_z therefore appears along the walls. **Fix before any magnetogenesis setup that uses
   conducting walls.** Periodic setups are not affected.
+  *Status 2026-12-01:* fixed by §10.1 (implemented with energy option (b)) and §10.1a.
 
-### 10.1 Wall rule for E_pe: design for review (2026-12-01; solver not changed)
+### 10.1 Wall rule for E_pe (designed 2026-12-01; implemented 2026-12-01 with energy option (b), see §10.1a)
 
 **Cause of the wall-row battery.** With the mirrored ghost rows of a conducting wall (n, n s_e and B_z even), φ is
 even across the wall. So G on the wall faces is zero by construction, which is also what `pe_hall_stage` sets. The
@@ -569,6 +570,83 @@ Tests:
 - EDRIFT on GEM.
 - EFB_CHECK.
 - regress_de0 and regress_de02, which are unaffected because the change is inside pe_on.
+
+### 10.1a Wall-face Hall current and the wall energy booking (2026-12-01, implemented)
+
+**Failure that led here.** Problem 10 (the barotropic state of problem 5 with conducting y walls; s_e uniform, B = 0)
+with the §10.1 wall rule: B_z grew from round-off by about ×10 per step in the wall rows (field energy 1e-33 at the
+first step), and p_i went negative at t = 0.59. With the original rule (wall Ex = 0) the same problem also fails
+(t = 0.75), there through the O(1) one-cell source of §10.1, which hides whether the loop below was present too.
+
+**Cause.** §9.2 set J_n = F_s = 0 on the wall y-faces. The compact current J^c is fine at the wall (J^c_x = ∂_y B_z = 0
+on a wall edge, B_z even), but J_n = M J^c with its wall-face component forced to zero is not divergence-free in the
+wall row wherever B_z varies along the wall: there J_y,wall = −∂_x B_z ≠ 0. Then Rq = −div F_s = d_i s div J_n ≠ 0
+there even for uniform s_e (offline: 0.96, 1.89, 3.72 at N = 32, 64, 128; interior 1e-15). The wall-row s_e then
+varies along the wall, which is the shorted EMF of §10.1, which makes B_z in the wall row, which makes J_y,wall: a loop.
+It is in the committed §9.2 code, independently of the §10.1 Ex rule, so it was present in the §9 GEM runs (its
+wall-row `PE_BAT` values are marked as affected in `results.md`).
+
+**Rule.** The wall-face J_n is the current the field solver implies: the same corner-averaged formula as in the
+interior, J_y = −(B̄_z(j) − B̄_z(j−1))/dx with B̄_z at the wall corners from the mirrored B_z ghosts. That is,
+`pe_face_current` without its wall zeroing. Electrons carry their entropy across the wall with it:
+F_s,wall = −d_i J_y,wall s^up, where s^up is the same from both sides (mirrored reconstruction, qS(K+2) = qN(K+1)). G
+stays zero on the wall faces (φ even). E_pe = M^T G is unchanged: G_wall = 0, so no new wall term appears in M^T G.
+
+With this J_n, div J_n = 0 in every cell (the corner-average curl identity holds with the ghosts), so for uniform s_e
+Rq = s div(−d_i J_n) = 0 in the wall rows as in the interior.
+
+**Energy.** Summation by parts of Σ φ Rq over the cells, with F_s on the wall faces:
+
+    Σ_cells φ Rq h²  =  Σ_interior faces h J_n G h  +  B_wall,
+    B_wall = Σ_j dx [ φ(j,2) F_s(j,1) − φ(j,K+1) F_s(j,K+1) ]        (electron enthalpy flux into the walls, sign: in)
+
+and Σ_faces J_n G = Σ_edges J^c·(M^T G) as before (G_wall = 0), so Σ Ref = B_wall instead of zero. The electron
+enthalpy carried into the conductor is booked into the wall-row e_f:
+
+    Ref(j,2)   −= φ(j,2) F_s(j,1)/dy,      Ref(j,K+1) += φ(j,K+1) F_s(j,K+1)/dy,
+
+so Σ Ref = 0 again and n s_e (hence p_e) still changes by the full Rq. Locally, the electron energy that leaves into
+the wall goes to the ions of the wall-row cell. Together with option (b) of §10.1 (the Poynting flux −Ex,wall B_z of the
+gradient-part wall Ex, booked into the wall-row e_f), nothing crosses the wall and the total energy is exact.
+
+In the continuum the two wall terms are equal and opposite up to a tangential divergence: Poynting out
+B_z ∂_x Ψ, enthalpy out φ F_s,y = −Ψ J_y = Ψ ∂_x B_z, sum ∂_x(Ψ B_z). So the two bookings together move energy along
+the wall row, and their wall integral vanishes. Discretely they are booked separately, and each keeps the total exact.
+
+**Offline verification** (`tools/pe_wall_flux_check.py`): the pe_hall_stage replica evolved with SSP-RK3, n frozen,
+B_z by −curl E_pe and n s_e by Rq, to t = 1. Maxima over all stages:
+
+| wall J_n | s_e | N | steps | max\|Rq\| wall rows | max\|curl E_pe\| wall rows | Σ(divS − P_w) | Σ Ref | max\|s/⟨s⟩ − 1\| |
+|---|---|---|---|---|---|---|---|---|
+| zero (§9.2) | uniform | 32 / 64 / 128 | 25 / 51 / 102 | 3.6 / 13 / overflow | 5.8 / 19 / overflow | 1e-17 | 1e-16 | 0.83 / 0.51 / nan |
+| mirrored (§10.1a) | uniform | 32 / 64 / 128 | 25 / 51 / 102 | 4e-16 / 1e-15 / 2e-15 | 2e-15 / 8e-15 / 9e-14 | 5e-18 | 5e-17 | 3e-16 / 8e-16 / 3e-15 |
+| mirrored (§10.1a) | varying | 32 / 64 / 128 | 25 / 51 / 407* | 0.23 / 0.71 / 1.8 | 1.3 / 4.7 / 17.5 | 1e-17 | 1e-16 | 0.31 |
+
+Σ(divS − P_w) and Σ Ref are relative to Σ|Ref| + Σ|divS|: the Poynting flux of E_pe through the wall equals its
+booking, and the redistribution sums to zero, at every stage. With uniform s_e the wall-row Rq and battery stay at
+round-off over all stages. (*) With varying s_e at N = 128 the offline evolver's explicit step dt = 0.2 dx is unstable
+everywhere, interior included (battery plus Hall entropy transport is dispersive, like a whistler, so the step must
+scale like h²); at 0.05 dx and 0.025 dx it is stable and the two agree. The solver's EM step is set by its own
+whistler CFL. The varying-s_e wall source grows like 1/h: the surface EMF of §10.1.
+
+**Implementation.**
+- `pe_hall_stage`: `pe_face_current(..., 0, ...)` (no wall zeroing); F_s kept on the wall faces, G zeroed there;
+  wall Ex = −∂_x Ψ (§10.1); Ref books the wall enthalpy flux as above.
+- `C_flux_em`: after the wall zeroing, the E_pe wall Ex is added back.
+- `efb_substep`: the wall part of efb_divS (the Poynting flux of the wall Ex) is added to the wall-row e_f through eHf
+  (option (b)); eDiv keeps it, so the per-cell EFB check is unchanged.
+- `PE_BAT`: uses the wall Ex.
+- Problem 10 (barotropic with walls): `initial_conditions.cc`, and the wall switch in `boundary_conditions.cc`,
+  `centpack_2d_SD2.cc` (walls without the GEM flux function) and `evolution_inertia.cc`.
+
+**Tests (2026-12-01).**
+- `regress_de0` and `regress_de02`: bit-identical (the changes are inside pe_on, or problem 10).
+- Problem 10, N = 64, 4 ranks, t = 5: total energy constant to all 13 printed digits; EFB_CHECK per cell 3e-16;
+  max|B_z| 1.8e-14 at t = 1 and 1.7e-13 at t = 5 (wall rows; interior 7e-15), at round-off, against the abort at
+  t = 0.59 before; min p_i at t = 5 equal to the periodic problem 5 run (0.4771405).
+- d_e = 0 GEM energy check (`gem1x_de0_pe_s10a`, 10 ranks, t = 5): total energy constant to all printed digits;
+  EFB_CHECK per cell max 1.75e-11, as before §10.1a; min p_i 0.0748. (mpirun reported a network error at shutdown,
+  after all output was written.)
 
 ### 10.2 Tracer for battery-made B_z: design for review (2026-12-01)
 

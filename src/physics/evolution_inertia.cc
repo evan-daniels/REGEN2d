@@ -74,7 +74,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     // const double c_whistler = (n_par > 7) ? parameters(7) : 0.0;   // whistler fraction in the EM upwinding speed
     // NEW (2026-11-06): the uncapped c_whistler option is removed (README.md); slot 7 is read but ignored
     const double c_whistler_removed = (n_par > 7) ? parameters(7) : 0.0;
-    const bool   walls  = ((int) parameters(1) == 1);   // reconnection: conducting walls in y
+    // ORIGINAL (pre-2026-12-01):
+    // const bool   walls  = ((int) parameters(1) == 1);   // reconnection: conducting walls in y
+    // NEW (2026-12-01): problem 10 (barotropic with walls, design 10.1 test) also has conducting walls in y
+    const bool   walls  = ((int) parameters(1) == 1 || (int) parameters(1) == 10);
     const int    yw_J   = walls ? 3 : 0;                  // ghost-fill modes for boundary_conditions_ct
     const int    yw_Bx  = walls ? 1 : 0;
     const int    yw_By  = walls ? 2 : 0;
@@ -566,8 +569,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     for (k = 2; k < K+2; k++)
                         for (j = 2; j < J+2; j++)
                         {
-                            double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
-                            double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+                            // ORIGINAL (2026-11-29):
+                            // double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+                            // double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+                            // NEW (2026-12-01): design 10.1, the wall edges carry the gradient part of E_pe
+                            double ex_t = (*Epe)(j,k,0);
+                            double ex_b = (*Epe)(j,k-1,0);
                             (*pe_bat_field)(j,k) += BW[s]*dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
                         }
             }
@@ -607,6 +614,19 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                         (*eWd)(j,k) += BW[s]*efb_wd(*eBd, Pn, *eBs, *eCd, j, k);
                     }
                 }
+            // NEW (2026-12-01): design 10.1 option (b). The gradient-part Ex on the wall edges would carry the Poynting
+            // flux -Ex Bz out through the wall; the conductor's potential carries it back, so it is booked into the
+            // wall-row e_f instead: e_f += dt_em b_s (wall part of efb_divS). eDiv keeps it, so the per-cell EFB check
+            // is unchanged; the total (field + e_f) has no wall flux.
+            if (pe_on && walls)
+            {
+                const double ddy = hy > 0.0 ? hy : dy_cell(2);
+                for (j = 2; j < J+2; j++)
+                {
+                    (*eHf)(j,2)   += BW[s]*dt_em*( (*eE)(j,1,2)*0.5*((*eBs)(j,1,2) + (*eBs)(j,2,2))/ddy);
+                    (*eHf)(j,K+1) += BW[s]*dt_em*(-(*eE)(j,K+1,2)*0.5*((*eBs)(j,K+1,2) + (*eBs)(j,K+2,2))/ddy);
+                }
+            }
             // NEW (2026-11-24): hyper-resistive energy flux, e_f += dt_em b_s D (design 3.1)
             if (pe_on && eta_H > 0.0)
             {

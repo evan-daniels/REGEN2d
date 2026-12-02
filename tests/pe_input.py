@@ -17,7 +17,7 @@ rows = [("x_left", v["x0"]), ("x_right", v["x1"]), ("y_bottom", v["y0"]), ("y_to
         ("t_final - simulation time", v["tf"]), ("dt_out - output interval", v["dt"]),
         ("cfl - cfl condition scale", v["cfl"]), ("alpha - minmod3 reconstruction parameter", v["alpha"]),
         ("par_count - number of parameters in parameters array", int(v["par"])),
-        ("gamma", v["gamma"]), ("problem - 4 battery, 5 barotropic, 6 oblique waves", int(v["problem"])),
+        ("gamma", v["gamma"]), ("problem - 4 battery, 5 barotropic, 6 oblique waves, 10 barotropic with walls", int(v["problem"])),
         ("eta", v["eta"]), ("di", v["di"]), ("s_B", v["sB"]), ("s_Bz", v["sBz"]), ("eta_H", v["etaH"]),
         ("c_whistler - REMOVED, read but ignored (keep 0)", v["cw"]), ("d_e", v["de"]),
         ("c_whistler_inertia", v["cwi"])]

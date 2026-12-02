@@ -192,7 +192,11 @@ void CENTPACK::initial_conditions(doublearray3d& un, const doublearray1d& parame
 	}
 	// problem 5: barotropic. n = 1 + 0.3 cos x cos y, p_e = s0 n^gamma, p_i = 2 s0 n^gamma, B = 0, v = 0
 	//   (flow develops; s_e stays s0 and the battery stays zero)
-	if (problem == 5)
+	// NEW (2026-12-01): problem 10, the same state with conducting y walls (cos y is even about y = 0 and 2 pi), for the
+	//   wall rule of design 10.1: s_e uniform, so B_z must stay at round-off, wall rows included
+	// ORIGINAL (2026-11-20):
+	// if (problem == 5)
+	if (problem == 5 || problem == 10)
 	{
 		// ORIGINAL (2026-11-20):
 		// const double s0 = 0.3, Bx0 = 0.5;

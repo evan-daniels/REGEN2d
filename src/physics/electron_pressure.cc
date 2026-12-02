@@ -206,7 +206,9 @@ void CENTPACK::pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, co
 //                                    efb_JE), Ref moves it to where phi Rq puts it. Ref sums to zero (summation by
 //                                    parts through M), so it is -div X of a conservative 3x3-stencil flux X (9.2 step 5,
 //                                    with F_e = phibar F_s + X folded in).
-// Walls (ywall = 1): J_n = F_s = G = 0 on the wall y-faces, Ex = 0 on the wall edges (as in C_flux_em).
+// Walls (ywall = 1): J_n and F_s on the wall y-faces from the mirrored Bz (design 10.1a; before 2026-12-01 J_n = F_s = 0),
+// G = 0 there, Ex on the wall edges = gradient part only (design 10.1;
+// before 2026-12-01 Ex = 0 there, as in C_flux_em).
 void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const double& di, const double& alpha,
     const double& dx, const double& dy, const int& ywall, doublearray3d& E_pe, doublearray2d& Rq, doublearray2d& Ref)
 {
@@ -215,7 +217,12 @@ void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const
     long j, k;
     const double g1 = gamma - 1.0;
     doublearray2d Jx(J+4,K+4), Jy(J+4,K+4);
-    pe_face_current(un, dx, dy, ywall, Jx, Jy);
+    // ORIGINAL (2026-11-29):
+    // pe_face_current(un, dx, dy, ywall, Jx, Jy);
+    // NEW (2026-12-01): design 10.1a, the wall-face J_n is the current the field solver implies (from the mirrored
+    // Bz ghosts), not zero: with J_n = 0 there, M J^c is not divergence-free in the wall row, Rq != 0 for uniform s_e,
+    // and the wall-row s_e and battery feed back on Bz (unstable from round-off, problem 10)
+    pe_face_current(un, dx, dy, 0, Jx, Jy);
 
     // reconstruction of n and q = n s_e (as reconstruction_2d_SD2 on a uniform mesh), cells 1..J+2, 1..K+2
     doublearray2d nE(J+4,K+4), nW(J+4,K+4), nN(J+4,K+4), nS(J+4,K+4), qE(J+4,K+4), qW(J+4,K+4), qN(J+4,K+4), qS(J+4,K+4);
@@ -256,9 +263,14 @@ void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const
             Fy(j,k) = -di*Jy(j,k)*s;
             Gy(j,k) = -di*s*(phi(j,k+1) - phi(j,k))/dy;
         }
+    // ORIGINAL (2026-11-29):
+    // if (ywall == 1)
+    //     for (j = 0; j < J+4; j++)
+    //         Fy(j,1) = Fy(j,K+1) = Gy(j,1) = Gy(j,K+1) = 0.0;
+    // NEW (2026-12-01): design 10.1a, the electron entropy crosses the wall with J_n (F_s kept); G = 0 there (phi even)
     if (ywall == 1)
         for (j = 0; j < J+4; j++)
-            Fy(j,1) = Fy(j,K+1) = Gy(j,1) = Gy(j,K+1) = 0.0;
+            Gy(j,1) = Gy(j,K+1) = 0.0;
 
     // E_pe = M^T G on the edges the interior update reads (C_flux_em: Ey j = 1..J+1, k = 2..K+1; Ex j = 2..J+1, k = 1..K+1)
     for (k = 0; k < K+4; k++)
@@ -270,9 +282,24 @@ void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const
     for (k = 1; k < K+2; k++)
         for (j = 2; j < J+2; j++)
             E_pe(j,k,0) = 0.25*(Gx(j-1,k) + Gx(j,k) + Gx(j-1,k+1) + Gx(j,k+1));
+    // ORIGINAL (2026-11-29):
+    // if (ywall == 1)
+    //     for (j = 0; j < J+4; j++)
+    //         E_pe(j,1,0) = E_pe(j,K+1,0) = 0.0;
+    // NEW (2026-12-01): design 10.1, the wall edges keep the gradient part of E_pe, -d/dx Psi, Psi = d_i s_e phi on the
+    // first interior row (the conductor's potential cancels it, so it induces nothing); the battery part is shorted.
+    // C_flux_em adds it back after its wall zeroing; J^c on a wall edge is zero (Bz even), so qd below is unchanged.
     if (ywall == 1)
+    {
         for (j = 0; j < J+4; j++)
             E_pe(j,1,0) = E_pe(j,K+1,0) = 0.0;
+        auto Psi = [&](long jj, long kk) { return di*(un(jj,kk,8)/un(jj,kk,0))*phi(jj,kk); };
+        for (j = 2; j < J+2; j++)
+        {
+            E_pe(j,1,0)   = -(Psi(j+1,2) - Psi(j-1,2))/(2.0*dx);
+            E_pe(j,K+1,0) = -(Psi(j+1,K+1) - Psi(j-1,K+1))/(2.0*dx);
+        }
+    }
 
     // rates per interior cell; edge work booked half to each adjacent cell, as efb_JE (qc, qd)
     auto qc = [&](long jj, long kk) { return -(un(jj+1,kk,6) - un(jj,kk,6))/dx*E_pe(jj,kk,1); };
@@ -282,5 +309,13 @@ void CENTPACK::pe_hall_stage(const doublearray3d& un, const double& gamma, const
         {
             Rq(j,k)  = -(Fx(j,k) - Fx(j-1,k))/dx - (Fy(j,k) - Fy(j,k-1))/dy;
             Ref(j,k) = phi(j,k)*Rq(j,k) - (0.5*(qc(j,k) + qc(j-1,k)) + 0.5*(qd(j,k) + qd(j,k-1)));
+        }
+    // NEW (2026-12-01): design 10.1a, the electron enthalpy flux phi F_s through the wall stays in the wall-row e_f
+    // (with the 10.1 gradient-part work, booked in efb_substep), so sum Ref = 0 and the total energy is exact
+    if (ywall == 1)
+        for (j = 2; j < J+2; j++)
+        {
+            Ref(j,2)   -= phi(j,2)*Fy(j,1)/dy;
+            Ref(j,K+1) += phi(j,K+1)*Fy(j,K+1)/dy;
         }
 }

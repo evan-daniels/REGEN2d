@@ -196,6 +196,14 @@ void CENTPACK::C_flux_em(
             Gy_yf(j,1)   = 0.0;
             Gy_yf(j,K+1) = 0.0;
         }
+        // NEW (2026-12-01): design 10.1, the gradient part of the electron-pressure Ex stays on the wall edges
+        // (pe_hall_stage puts only that part there); the ideal, Hall, eta and eta_H parts stay zero
+        if (E_pe)
+            for (j = 1; j < J+3; j++)
+            {
+                Gy_yf(j,1)   -= (*E_pe)(j,1,0);
+                Gy_yf(j,K+1) -= (*E_pe)(j,K+1,0);
+            }
     }
 
     // ===== (c) Corner Ez: 4-point average of surrounding face values =====
