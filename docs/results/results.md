@@ -292,3 +292,23 @@ step, about what a random walk with that scatter gives. The scatter grows about 
   drift was round-off in the diagnostic's sum.
 - **Bookkeeping fix:** use `Etot_c` for energy checks. It is diagnostic only: regress_de0 and regress_de02 stay
   bit-identical.
+
+## GEM pair at η_H = 1e-3 (2026-12-03)
+
+Same GEM setup as the §9.2 pair (d_e = 0.2, T_e/T_i = 0.2, Ohmic heat to electrons), with η_H = 1e-3 instead of
+1e-4. f_eH = 1 and 0.17, to t = 40, build 4622ec3 (§10.1a walls, `PEWALL`), 10 ranks, `EDRIFT=1 PE_BAT=1`.
+
+| | f_eH = 0.17 | f_eH = 1 |
+|---|---|---|
+| ΔΦ at t = 10 / 20 / 30 / 40 | 0.126 / 0.512 / 2.401 / 3.659 | 0.124 / 0.458 / 2.147 / 2.899 |
+| peak reconnection rate | 0.324 at t = 23.5 | 0.320 at t = 24.5 |
+| min p_i / min p_e | 6.1e-3 / 2.3e-3 | 6.7e-3 / 3.7e-3 |
+| Etot_c change | 1.3e-16 | 2.6e-16 |
+| ΔS − Δsrc − Δwall | 2.1e-11 (Δwall = 3.9e-5) | 1.9e-11 (Δwall = −2.1e-5) |
+
+- **Split sensitivity, η_H = 1e-3:** ΔΦ(30) differs by 12 % (2.40 against 2.15), and ΔΦ(40) by 26 %. The peak rate
+  differs by 1 %.
+- **At η_H = 1e-4:** ΔΦ(30) differed by 40 % and the peak rate by 18 %. Both runs here reconnect earlier and faster
+  than at η_H = 1e-4.
+- **Mirror symmetry:** the u_y mirror error stays ≤ 1.7e-12 in the f_eH = 0.17 run. In the f_eH = 1 run it reaches
+  1.4e-9 at t = 40.
