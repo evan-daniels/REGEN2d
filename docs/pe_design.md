@@ -648,6 +648,17 @@ whistler CFL. The varying-s_e wall source grows like 1/h: the surface EMF of §1
   EFB_CHECK per cell max 1.75e-11, as before §10.1a; min p_i 0.0748. (mpirun reported a network error at shutdown,
   after all output was written.)
 
+**Entropy through the walls (2026-12-03).** With F_s kept on the wall faces, electron entropy n s_e legitimately
+crosses the conducting walls with the wall-face Hall current. This is a property of §10.1a, not a defect: the
+current J_n at a wall face is what the field solver implies, and s_e is carried with it. The energy that entropy
+carries (the enthalpy flux φF_s) is booked into the wall-row fluid energy e_f through Ref, as above. Formulation B
+gives that row's e_f change to the ions, so the energy leaving with the electron entropy heats the ions there, and
+the total energy stays exact. The entropy budget is therefore ΔS = Δsrc + Δwall, where Δwall = Σ_stages dt_em b_s
+Σ Rq dA. Since x is periodic and the interior faces telescope, that sum is the net flux through the two walls. It is
+printed as `PEWALL t … wall …` (cumulative). In the η_H = 1e-3, f_eH = 1 GEM run to t = 15, ΔS − Δsrc reaches 4.2e-7
+in magnitude, changing sign with the wall current, and ΔS − Δsrc − Δwall stays ≤ 4.2e-12 (S ≈ 37). The earlier
+GEM checks before §10.1a had J_n = F_s = 0 on the walls, so Δwall was zero there.
+
 ### 10.2 Tracer for battery-made B_z: design for review (2026-12-01)
 
 **Why.** PE_BAT integrates the source −curl E_pe, but not what happens to the injected field afterwards. In GEM, the

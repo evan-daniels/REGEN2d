@@ -287,5 +287,8 @@ step, about what a random walk with that scatter gives. The scatter grows about 
   summation per rank and across ranks (`ETOT17 … Etot_c`) changes by +8.6e-16 over 861 steps, with a per-step scatter
   of 1.3e-17. The plain double sum differs from it by up to 5.6e-13. The scheme conserves the total to round-off; the
   plain sum over 4e5 cells accumulates a slowly varying, partly one-sided rounding error as the field changes.
+- **Full GEM run:** in the η_H = 1e-3, f_eH = 1 GEM run to t = 40 (8363 steps, 10 ranks), `Etot_c` changes by
+  2.6e-16 relative. The scheme conserves total energy to round-off over a full reconnection run. The earlier apparent
+  drift was round-off in the diagnostic's sum.
 - **Bookkeeping fix:** use `Etot_c` for energy checks. It is diagnostic only: regress_de0 and regress_de02 stay
   bit-identical.

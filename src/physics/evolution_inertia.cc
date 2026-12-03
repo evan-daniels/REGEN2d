@@ -203,6 +203,8 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     // NEW (2026-11-20): electron-pressure edge field (frozen with rho, v during an EM half step), face J and rates
     static doublearray3d *Epe = 0;
     static double pe_src_cum = 0.0;   // NEW (2026-11-21): cumulative sum of the entropy source x dA (rank-local)
+    static double pe_wall_cum = 0.0;  // NEW (2026-12-03): cumulative n s_e change from the Hall transport x dA (rank-local);
+                                      // the interior faces telescope (x periodic), so this is the flux through the y walls
     static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
     static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
     static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
@@ -570,6 +572,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     {
                         (*eHf)(j,k) += BW[s]*dt_em*(*Pre)(j,k);
                         un(j,k,8) = A0[s]*(*eHq0)(j,k) + A1[s]*(un(j,k,8) + dt_em*(*Prs)(j,k));
+                        pe_wall_cum += BW[s]*dt_em*(*Prs)(j,k)*dx_cell(j)*dy_cell(k);   // NEW (2026-12-03)
                     }
                 if (pe_bat_field)
                     for (k = 2; k < K+2; k++)
@@ -1055,6 +1058,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         // if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
         // NEW (2026-11-21): + S = sum n s_e dA, the cumulative heating source and the count of negative sources
         if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e S %.15e src %.15e nneg %.0f\n", t_pe, g[0], g[1], gs[0], gs[1], gs[2]);
+        // NEW (2026-12-03): cumulative n s_e through the conducting y walls (design 10.1a); budget dS = dsrc + dwall
+        { double gw = 0.0; MPI_Allreduce(&pe_wall_cum, &gw, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+          if (id == 0) printf("PEWALL t %.5f wall %.15e\n", t_pe, gw); }
         if (g[0] < 0.0)
         {
             if (id == 0) printf("IHMHD2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
