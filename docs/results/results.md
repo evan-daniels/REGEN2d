@@ -275,3 +275,17 @@ trend test and is being checked with a full-precision Etot line (`ETOT17`).
   order can be quoted at these resolutions.
 - **B_z against `PE_BAT`:** target dropped. `PE_BAT` is the cumulative source before transport, and at the front the
   flow carries and cancels most of it. Measured |B_z − B_bat|/|B_z| = 1.3–3.8.
+
+## Known property: total-energy drift in EDRIFT is summation error of the diagnostic (2026-12-03)
+
+At 1600 × 256 (benchmark C) the printed total energy fell steadily by about 3e-16 relative per step, one-sided
+(−2.8e-13 over 862 steps). The per-step scatter was 4e-15. At 400 × 64 and 800 × 128 the change was +1e-16 per
+step, about what a random walk with that scatter gives. The scatter grows about 2× per doubling of the grid.
+- **It predates the pe work.** The same setup with electron pressure off (L = 8, d_e = 0, the v0.1 energy path with no
+  e_f keep/restore cycle) gives the same drift: −2.7e-13 over the same steps.
+- **It is in the diagnostic, not the solution.** In that run, the same total summed with compensated (Neumaier)
+  summation per rank and across ranks (`ETOT17 … Etot_c`) changes by +8.6e-16 over 861 steps, with a per-step scatter
+  of 1.3e-17. The plain double sum differs from it by up to 5.6e-13. The scheme conserves the total to round-off; the
+  plain sum over 4e5 cells accumulates a slowly varying, partly one-sided rounding error as the field changes.
+- **Bookkeeping fix:** use `Etot_c` for energy checks. It is diagnostic only: regress_de0 and regress_de02 stay
+  bit-identical.

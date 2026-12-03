@@ -1081,6 +1081,27 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         // NEW (2026-12-02): the same total at full precision, with the fluid step number (separate line so parsers of
         // the EDRIFT line are unaffected)
         static long n_ed = 0; n_ed++;
-        if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e\n", n_ed, t_ed, g2[0] + g2[1]);
+        // ORIGINAL (2026-12-02):
+        // if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e\n", n_ed, t_ed, g2[0] + g2[1]);
+        // NEW (2026-12-03): + the same total with compensated (Neumaier) summation per rank, the rank partials gathered
+        // and summed the same way on rank 0, to separate summation error of the diagnostic from changes of the state
+        // (long double is double on arm64, so it cannot be used)
+        auto nadd = [](double& s, double& c, double x) { double t = s + x;
+                                                         c += (std::fabs(s) >= std::fabs(x)) ? (s - t) + x : (x - t) + s; s = t; };
+        double cs = 0.0, cc = 0.0;
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            nadd(cs, cc, ef_c(j,k)*h1*h2);
+            if (de > 0.0) { nadd(cs, cc, 0.5*B1_xf(j,k,0)*(*Bp1)(j,k,0)*h1*h2); nadd(cs, cc, 0.5*B2_yf(j,k,0)*(*Bp2)(j,k,0)*h1*h2);
+                            nadd(cs, cc, 0.5*un(j,k,6)*(*Bpz)(j,k,0)*h1*h2); }
+            else          { nadd(cs, cc, 0.5*B1_xf(j,k,0)*B1_xf(j,k,0)*h1*h2); nadd(cs, cc, 0.5*B2_yf(j,k,0)*B2_yf(j,k,0)*h1*h2);
+                            nadd(cs, cc, 0.5*un(j,k,6)*un(j,k,6)*h1*h2); }
+        }
+        int np_ed; MPI_Comm_size(MPI_COMM_WORLD, &np_ed);
+        std::vector<double> all(2*np_ed); double parts[2] = {cs, cc};
+        MPI_Gather(parts, 2, MPI_DOUBLE, all.data(), 2, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        double ts = 0.0, tc = 0.0;
+        if (id == 0) for (int r = 0; r < 2*np_ed; r++) nadd(ts, tc, all[r]);
+        if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e Etot_c %.17e\n", n_ed, t_ed, g2[0] + g2[1], ts + tc);
     }
 }
