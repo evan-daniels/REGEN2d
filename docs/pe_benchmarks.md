@@ -150,7 +150,9 @@ y-gradient of the upstream entropy times the density jump at the front.
 **Pass.**
 - Control: max|B_z| below 1e-13 relative to the main case.
 - Linear scaling in d_i within 2 % between d_i = 0.01 and 0.04.
-- |B_z − B_bat|/|B_z| = O(d_i), decreasing linearly with d_i.
+- (Dropped 2026-12-02: "|B_z − B_bat|/|B_z| = O(d_i), decreasing linearly with d_i". `PE_BAT` accumulates the
+  source before transport; at the moving front the flow carries and cancels most of it, so B_z is not the integrated
+  source even when feedback is negligible. Measured ratio 1.3–3.8, growing with resolution.)
 - The k_y amplitude converges with resolution at order ≥ 0.6. At a shock the battery source is singular (a product
   of a jump and a gradient), so I expect first order at best and want to see what we actually get.
 

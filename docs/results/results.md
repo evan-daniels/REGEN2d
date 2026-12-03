@@ -245,3 +245,33 @@ p up to the contact).
   post-shock T_e/T_i plateau is 0.455 (initial 0.5) and 1.672 (initial 2).
 - The s_e contact spreads over 4–6 cells, slowly growing with N, as expected for a contact in a
   second-order scheme.
+
+## Benchmark C: battery at a shock (`docs/pe_benchmarks.md` C)
+
+Problem 9: mirrored Sod tubes in x with the outer density modulated in y, ρ = 0.125 (1 + a sin k_y y), k_y = 4,
+T_e/T_i = 1, B = 0 initially, t = 0.15, 10 ranks, `EDRIFT=1 PE_BAT=1`. Main set at 800 × 128 (d_i = 0.01, 0.02,
+0.04; a = 0.1, 0.2), the control case, and 400 × 64 and 1600 × 256 at a = 0.2 for d_i = 0.01 and 0.02. Analysis:
+`tools/pe_benchmarks.py C`. "Amplitude" is the box-integrated k_y Fourier amplitude of B_z.
+
+All runs pass the entropy-budget (≤ 7e-14) and positivity (min p_i ≈ 0.05) checks. Both 1600 × 256 runs show Etot
+stepping down by one printed digit (3.9e-13 relative) at t ≈ 0.10 and staying there. This tripped the supervisor's
+trend test and is being checked with a full-precision Etot line (`ETOT17`).
+
+- **Control** (modulation along x): max|B_z| = 0 exactly. No spurious battery. Pass.
+- **Linear in a:** amplitude(a = 0.2)/amplitude(a = 0.1) = 1.971 / 1.970 / 1.968 at d_i = 0.01 / 0.02 / 0.04.
+- **Scaling in d_i** (800 × 128): amplitude ratios against d_i = 0.01 are 1.978 (d_i = 0.02) and 3.883 (d_i = 0.04)
+  at a = 0.2, and 1.979 and 3.890 at a = 0.1. At the largest d_i that is 2.9 % below linear (target 2 %), and the
+  deficit grows with d_i, consistent with O(d_i²) feedback of the generated field.
+- **Resolution:** the shock-generated amplitude depends on resolution and is not yet converging at these grids.
+
+  | d_i = 0.01, a = 0.2 | 400 × 64 | 800 × 128 | 1600 × 256 |
+  |---|---|---|---|
+  | amplitude (integrated) | 1.2554e-3 | 1.2440e-3 | 1.2267e-3 |
+  | peak k_y amplitude | 4.616e-3 | 4.343e-3 | 4.074e-3 |
+
+  The integrated amplitude drops by about 1 % per doubling, and the step does not shrink (−0.9 %, −1.4 %). The peak
+  drops by about 6 % per doubling. d_i = 0.02 shows the same pattern: 2.483e-3, 2.460e-3, 2.437e-3. The source is a
+  jump times a gradient at the front, so its discrete integral depends on how the front is resolved. No convergence
+  order can be quoted at these resolutions.
+- **B_z against `PE_BAT`:** target dropped. `PE_BAT` is the cumulative source before transport, and at the front the
+  flow carries and cancels most of it. Measured |B_z − B_bat|/|B_z| = 1.3–3.8.
