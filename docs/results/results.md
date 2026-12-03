@@ -220,3 +220,28 @@ Formulation B books that heat to the ions. p_e follows through the pressure-driv
 Measured from N = 64 to 128, the target is met except for the p_e spread in the d_e = 0.5 runs, at order 1.57
 (d_i = 0) and 1.71 (d_i = 1). Its 32 → 64 order is about 3, so the pair average is above 2. I read this as
 pre-asymptotic, not as a lower order. An N = 256 run would settle it; it was not run.
+
+## Benchmark A: two-temperature shock tube (`docs/pe_benchmarks.md` A)
+
+Mirrored Sod tubes (problem 8, x ∈ [0, 2], γ = 5/3, t = 0.15), T_e/T_i = 0.5 and 2, 200 / 400 / 800 cells in x,
+d_i = 1, `EDRIFT=1 PE_BAT=1`. Compared with the exact Riemann solution, using s_e piecewise constant across the
+contact (`tools/riemann_exact.py`, `tools/pe_benchmarks.py A`).
+
+All six runs pass the per-run checks: Etot exact, |ΔS − Δsrc| ≤ 5e-17, nneg = 0, min p_i = 0.033–0.067.
+
+| | 200 | 400 | 800 | order 400→800 |
+|---|---|---|---|---|
+| L1 ρ | 1.52e-2 | 8.15e-3 | 4.24e-3 | 0.94 |
+| L1 p | 1.25e-2 | 6.54e-3 | 2.96e-3 | 1.15 |
+| L1 p_e | 1.40e-2 | 7.19e-3 | 3.29e-3 | 1.13 |
+| post-shock p_e plateau vs adiabat | 1.6e-2 | 2.1e-3 | 9.6e-5 | |
+| s_e smear at the contact (cells) | 4 | 5 | 6 | |
+
+The L1 errors and plateau errors are identical for both temperature ratios (the electron share is a fixed fraction of
+p up to the contact).
+- Targets: L1 order ≥ 0.6 for ρ, p and p_e, met (0.90–1.15). Plateau within 1 % of p_e,1 (n_2/n_1)^γ at 800 cells,
+  met (9.6e-5).
+- The electrons stay on their adiabat through the shock, and the shock heat goes to the ions, as designed. The
+  post-shock T_e/T_i plateau is 0.455 (initial 0.5) and 1.672 (initial 2).
+- The s_e contact spreads over 4–6 cells, slowly growing with N, as expected for a contact in a
+  second-order scheme.
