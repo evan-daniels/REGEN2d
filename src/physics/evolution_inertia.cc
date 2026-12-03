@@ -1078,5 +1078,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         MPI_Allreduce(l2, g2, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         static double t_ed = 0.0; t_ed += dt_fluid;
         if (id == 0) printf("EDRIFT t %.5f Ef %.12e EB %.12e Etot %.12e\n", t_ed, g2[0], g2[1], g2[0] + g2[1]);
+        // NEW (2026-12-02): the same total at full precision, with the fluid step number (separate line so parsers of
+        // the EDRIFT line are unaffected)
+        static long n_ed = 0; n_ed++;
+        if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e\n", n_ed, t_ed, g2[0] + g2[1]);
     }
 }
