@@ -176,6 +176,36 @@ void CENTPACK::initial_conditions(doublearray3d& un, const doublearray1d& parame
 			}
 		return;
 	}
+	// NEW (2026-12-01): benchmarks A and C (docs/pe_benchmarks.md). Mirrored Sod tubes in a periodic x box [0, 2]:
+	//   inner x in [0.5, 1.5]: rho = 1, p = 1; outer: rho = 0.125 rho_mod, p = 0.1; v = 0, B = 0.
+	//   p_e = Te_Ti/(1 + Te_Ti) p (parameters(10)), n s_e = p_e n^{1-gamma}. Point values at cell centres.
+	// The input must have x_left = 0, x_right = 2. problem 8 (A): rho_mod = 1.
+	// problem 9 (C): rho_mod = 1 + a sin(k (y - y0)), a = parameters(12), k = parameters(13) (the y box is 2 pi/k);
+	//   parameters(14) = 1 is the control, rho_mod = 1 + a sin(2 pi (x - x0)) (modulated along x, periodic on the box).
+	if (problem == 8 || problem == 9)
+	{
+		const long np = parameters.getIndex1Size();
+		const double tt = (np > 10) ? parameters(10) : 1.0;
+		const double a  = (problem == 9 && np > 12) ? parameters(12) : 0.0;
+		const double kk = (np > 13) ? parameters(13) : 4.0;
+		const bool ctrl = (np > 14) && (parameters(14) == 1.0);
+		const double y0 = y_cell(2) - 0.5*dy_cell(2);   // y_bottom (y is not split over ranks)
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double xc = x_cell(j), yc = y_cell(k);
+				double xr = fmod(fmod(xc, 2.0) + 2.0, 2.0);   // position in the periodic box [0, 2) (input x_left = 0)
+				bool inner = (xr > 0.5 && xr < 1.5);
+				double mod = ctrl ? 1.0 + a*sin(2.0*M_PI*xr) : 1.0 + a*sin(kk*(yc - y0));
+				double n = inner ? 1.0 : 0.125*mod, pr = inner ? 1.0 : 0.1;
+				double pe = tt/(1.0 + tt)*pr;
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,7) = pr/(gamma - 1.0);
+				un(j,k,8) = pe*pow(n, 1.0 - gamma);
+			}
+		return;
+	}
 	if (problem == 4)
 	{
 		const double a = 0.2, b = 0.2, T0 = 0.1, P0 = 1.0;

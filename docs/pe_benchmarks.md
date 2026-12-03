@@ -96,8 +96,12 @@ and this benchmark does not exercise it.
 
 **Pass.**
 - Relative error in Δp_e and Δp_i at t = 10 below 2e-3 at N = 128, with order ≥ 1.8.
-- Spatial variation of p_e, p_i at most 1e-12 relative.
-- The η = 0, f_eH = 0 case keeps p_e at its initial value to round-off.
+- Spatial variation (max − min) of p_e, p_i decreases with resolution at order ≥ 1.8. (Replaced 2026-12-02; the
+  original target was "at most 1e-12 relative". The scheme's upwind EM flux dissipates unevenly in space, and
+  Formulation B books that heat to the ions, so the state is not uniform at finite N. See results.md.)
+- The η = 0, f_eH = 0 case keeps s_e unchanged and uniform to round-off. (Corrected 2026-12-02 from "keeps p_e at
+  its initial value to round-off": with no electron heating, electron entropy is the invariant; p_e can change
+  adiabatically.)
 
 **Notes.**
 - This checks the heating split (Ohmic to electrons, f_eH for η_H; changed 2026-11-29 from a single f_e) and the

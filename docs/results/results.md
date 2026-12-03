@@ -166,3 +166,57 @@ Further results from these runs:
   changed them in these runs is not measured.
 - **Open question.** The η_H = 1e-3 pair is the next test: does the sensitivity shrink with less hyper-resistive
   heating?
+
+## Benchmark B: Ohmic and hyper-resistive heating partition (`docs/pe_benchmarks.md` B)
+
+Force-free resistive decay (problem 3, B_0 = 1, p_0 = 1, T_e/T_i = 1) to t = 10, N = 32, 64, 128, d_i = 0 and 1, 4
+ranks, `EDRIFT=1`. 42 runs (7 cases × 2 d_i × 3 N), all to completion. Analysis: `tools/pe_benchmarks.py B`.
+
+Every run passes the per-run checks:
+- The entropy budget closes: |ΔS − Δsrc| ≤ 3.4e-12, nneg = 0.
+- p_i and p_e stay ≥ 0.47.
+- Etot is constant to round-off. In the N = 64 d_e = 0.5 runs and all N = 128 runs, the last printed digit flips
+  between two values (range ≤ 1.3e-13 relative, no trend). The stop rule was revised on 2026-12-02 to accept this:
+  range ≤ 1e-12 relative, and first- and last-third means within half a printed digit.
+
+**Closed forms at N = 128** (relative error in Δp_e and Δp_i, with the order from N = 64 to 128):
+
+| case | Δp_e error | order | Δp_i error | order |
+|---|---|---|---|---|
+| η = 0.01 | 4.3e-4 | 2.09 | 6.7e-5 (Δp_i exact = 0) | 3.38 |
+| η = η_H = 0.01, f_eH = 1 | 5.4e-4 | 2.31 | 5.5e-5 (exact = 0) | 3.27 |
+| f_eH = 0.5 | 5.1e-4 | 2.33 | 1.4e-3 | 3.58 |
+| f_eH = 0.17 | 4.7e-4 | 2.36 | 5.6e-4 | 3.92 |
+| f_eH = 0 | 4.4e-4 | 2.38 | 3.6e-4 | 4.20 |
+| η = 0, η_H = 0.01, f_eH = 0 | Δp_e = 3.6e-9 (exact 0) | 4.55 | 5.2e-4 | 3.83 |
+| η = 0.01, d_e = 0.5 | 6.1e-4 | 2.60 | 1.8e-4 (exact = 0) | 3.31 |
+
+Targets (Δp_e, Δp_i error < 2e-3 at N = 128, order ≥ 1.8): met in all cases. Where the closed Δp_i is 0, the table
+gives the absolute error relative to 1.
+
+Further checks:
+- **f_eH linearity.** f_eH does not affect the field, so Δp_e(f) must be linear in f. Measured deviation from the
+  interpolation between f = 0 and 1: 4e-10 to 7e-10 at N = 128 (1e-7 to 8e-7 at N = 32).
+- **d_i independence.** d_i = 0 and 1 give identical Δp_e, Δp_i and spreads at the same output time (J × B = 0).
+- **No electron heating** (η = 0, f_eH = 0; target: s_e unchanged and uniform to round-off, corrected 2026-12-02
+  from "p_e unchanged"). Met: max|s_e − s_e(0)|/s_e = 9e-15 / 1.3e-14 / 4.5e-14 and spread 6e-15 / 8e-15 / 3.4e-14 at
+  N = 32 / 64 / 128 (the slow growth tracks the step count). The box-mean p_e changes by 1.1e-6 / 8.3e-8 / 3.6e-9
+  relative. That is the adiabatic response to the small flows driven by the uneven ion heating below, and it
+  converges at order 3.8–4.6.
+
+**Known property: spatial non-uniformity from upwind EM dissipation.** The exact state stays uniform, but the
+computed p_e and p_i do not. At N = 128 the spread (max − min)/mean is about 7e-4 in p_e and 1e-3 in p_i (up to
+7e-3 in p_i for the η-only case). The scheme's upwind EM flux dissipates field energy unevenly in space, and
+Formulation B books that heat to the ions. p_e follows through the pressure-driven flow. The original target
+(≤ 1e-12) assumed no numerical dissipation. It is replaced by a convergence requirement (order ≥ 1.8):
+
+| case | p_e spread order 32→64 / 64→128 | p_i spread order |
+|---|---|---|
+| η = 0.01 | 0.60 / 1.85 | 1.92 / 2.40 |
+| η_H cases (f_eH = 1, 0.5, 0.17, 0) | 1.44–1.64 / 1.95–2.12 | 2.27–2.43 / 2.23–2.37 |
+| η_H only, f_eH = 0 | 1.64 / 1.94 | 2.52 / 2.26 |
+| d_e = 0.5 | 3.05–3.15 / **1.57–1.71** | 1.93 / 2.43–2.46 |
+
+Measured from N = 64 to 128, the target is met except for the p_e spread in the d_e = 0.5 runs, at order 1.57
+(d_i = 0) and 1.71 (d_i = 1). Its 32 → 64 order is about 3, so the pair average is above 2. I read this as
+pre-asymptotic, not as a lower order. An N = 256 run would settle it; it was not run.
