@@ -169,31 +169,33 @@ double CENTPACK::pe_heat_cell(const doublearray3d& B, const double& eta, const d
     return q;
 }
 
-// NEW (2026-11-24): hyper-resistive energy flux for e_f (design 3.1). D = -div F, F = -eta_H grad P,
-// P = 1/2 A[|J^c|^2] per cell (as the eta part of pe_heat_cell), on cells 2..J+1, 2..K+1; wall y-faces zero.
-void CENTPACK::pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, const double& dx, const double& dy,
-    const int& ywall, doublearray2d& D)
-{
-    long J = B.getIndex1Size() - 4;
-    long K = B.getIndex2Size() - 4;
-    long j, k;
-    doublearray2d P(J+4,K+4), F(J+4,K+4), G(J+4,K+4);
-    for (k = 1; k < K+3; k++)
-        for (j = 1; j < J+3; j++)
-            P(j,k) = 0.5*pe_heat_cell(B, 1.0, 0.0, dx, dy, j, k);
-    for (k = 2; k < K+2; k++)
-        for (j = 1; j < J+2; j++)
-            F(j,k) = -eta_H*(P(j+1,k) - P(j,k))/dx;
-    for (k = 1; k < K+2; k++)
-        for (j = 2; j < J+2; j++)
-            G(j,k) = -eta_H*(P(j,k+1) - P(j,k))/dy;
-    if (ywall == 1)
-        for (j = 2; j < J+2; j++)
-            G(j,1) = G(j,K+1) = 0.0;
-    for (k = 2; k < K+2; k++)
-        for (j = 2; j < J+2; j++)
-            D(j,k) = -(F(j,k) - F(j-1,k))/dx - (G(j,k) - G(j,k-1))/dy;
-}
+// NEW (2026-12-03): pe_hyper_flux_div moved unchanged to src/ohm/hyper_resistivity.cc (REGEN2d layout)
+// ORIGINAL (v0.2):
+// // NEW (2026-11-24): hyper-resistive energy flux for e_f (design 3.1). D = -div F, F = -eta_H grad P,
+// // P = 1/2 A[|J^c|^2] per cell (as the eta part of pe_heat_cell), on cells 2..J+1, 2..K+1; wall y-faces zero.
+// void CENTPACK::pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, const double& dx, const double& dy,
+//     const int& ywall, doublearray2d& D)
+// {
+//     long J = B.getIndex1Size() - 4;
+//     long K = B.getIndex2Size() - 4;
+//     long j, k;
+//     doublearray2d P(J+4,K+4), F(J+4,K+4), G(J+4,K+4);
+//     for (k = 1; k < K+3; k++)
+//         for (j = 1; j < J+3; j++)
+//             P(j,k) = 0.5*pe_heat_cell(B, 1.0, 0.0, dx, dy, j, k);
+//     for (k = 2; k < K+2; k++)
+//         for (j = 1; j < J+2; j++)
+//             F(j,k) = -eta_H*(P(j+1,k) - P(j,k))/dx;
+//     for (k = 1; k < K+2; k++)
+//         for (j = 2; j < J+2; j++)
+//             G(j,k) = -eta_H*(P(j,k+1) - P(j,k))/dy;
+//     if (ywall == 1)
+//         for (j = 2; j < J+2; j++)
+//             G(j,1) = G(j,K+1) = 0.0;
+//     for (k = 2; k < K+2; k++)
+//         for (j = 2; j < J+2; j++)
+//             D(j,k) = -(F(j,k) - F(j-1,k))/dx - (G(j,k) - G(j,k-1))/dy;
+// }
 
 // NEW (2026-11-29): consistent Hall transport (design 9.2), one EM stage. From the stage state un (n frozen, n s_e and
 // Bz at the stage) on a uniform mesh:
