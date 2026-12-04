@@ -209,3 +209,43 @@ void CENTPACK::StepCtx::efb_substep()
         }
         efb_nsub++;
     }
+
+double CENTPACK::StepCtxE::ef_c(long a, long b)
+{ return un(a,b,7) - 0.5*(un(a,b,4)*un(a,b,4) + un(a,b,5)*un(a,b,5) + un(a,b,6)*un(a,b,6)); }
+
+void CENTPACK::StepCtxE::setEf(long a, long b, double e)
+{ un(a,b,7) = e + 0.5*(un(a,b,4)*un(a,b,4) + un(a,b,5)*un(a,b,5) + un(a,b,6)*un(a,b,6)); }
+
+void CENTPACK::StepCtxE::efl_rhs(doublearray2d& Rc, doublearray2d& Rl)
+{
+        doublearray1d uv(L);
+        auto st = [&](const doublearray3d& U, long a, long b, double& e, double& fx, double& fy, double& rx, double& ry) {
+            for (long q = 0; q < L; q++) uv(q) = U(a,b,q);
+            double r = uv(0), vx = uv(1)/r, vy = uv(2)/r, vz = uv(3)/r;
+            double kin = 0.5*r*(vx*vx + vy*vy + vz*vz);
+            double pp = (gam_p - 1.0)*(uv(7) - kin - 0.5*(uv(4)*uv(4) + uv(5)*uv(5) + uv(6)*uv(6)));
+            e = kin + pp/(gam_p - 1.0); fx = (e + pp)*vx; fy = (e + pp)*vy;
+            spectral_radii(uv, parameters, rx, ry); };
+        for (k = 2; k < K+2; k++)
+            for (j = 2; j < J+2; j++)
+            {
+                double el, fxl, fyl, rxl, ryl, er, fxr, fyr, rxr, ryr, Fc[4], Fl[4];
+                st(u_E, j, k, el, fxl, fyl, rxl, ryl); st(u_W, j+1, k, er, fxr, fyr, rxr, ryr);
+                Fc[0] = 0.5*(fxl + fxr); Fl[0] = -0.5*std::max(rxl, rxr)*(er - el);
+                st(u_E, j-1, k, el, fxl, fyl, rxl, ryl); st(u_W, j, k, er, fxr, fyr, rxr, ryr);
+                Fc[1] = 0.5*(fxl + fxr); Fl[1] = -0.5*std::max(rxl, rxr)*(er - el);
+                st(u_N, j, k, el, fxl, fyl, rxl, ryl); st(u_S, j, k+1, er, fxr, fyr, rxr, ryr);
+                Fc[2] = 0.5*(fyl + fyr); Fl[2] = -0.5*std::max(ryl, ryr)*(er - el);
+                st(u_N, j, k-1, el, fxl, fyl, rxl, ryl); st(u_S, j, k, er, fxr, fyr, rxr, ryr);
+                Fc[3] = 0.5*(fyl + fyr); Fl[3] = -0.5*std::max(ryl, ryr)*(er - el);
+                Rc(j,k) = -(Fc[0] - Fc[1])/dx_cell(j) - (Fc[2] - Fc[3])/dy_cell(k);
+                Rl(j,k) = -(Fl[0] - Fl[1])/dx_cell(j) - (Fl[2] - Fl[3])/dy_cell(k);
+            }
+    }
+
+void CENTPACK::StepCtxE::keep_ef()
+{ for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) Ekeep(j,k) = ef_c(j,k); }
+
+void CENTPACK::StepCtxE::restore_ef()
+{ for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) setEf(j, k, Ekeep(j,k));
+                              boundary_conditions(un, parameters, id, p); }

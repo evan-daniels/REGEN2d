@@ -937,39 +937,55 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     // energy E = e_f + 1/2|B|^2 (cell B) and is rebuilt from e_f after every fluid update and EM half step.
     const double gam_p = parameters(0);
     doublearray2d Pc(J+4,K+4), Pl(J+4,K+4), Ekeep(J+4,K+4), Et0(J+4,K+4);
-    auto ef_c = [&](long a, long b) { return un(a,b,7) - 0.5*(un(a,b,4)*un(a,b,4) + un(a,b,5)*un(a,b,5) + un(a,b,6)*un(a,b,6)); };
-    auto setEf = [&](long a, long b, double e) { un(a,b,7) = e + 0.5*(un(a,b,4)*un(a,b,4) + un(a,b,5)*un(a,b,5) + un(a,b,6)*un(a,b,6)); };
+    StepCtxE ctxe(ctx, gam_p, Pc, Pl, Ekeep, Et0, step_state);   // NEW (2026-12-03): step_state.h
+    // ORIGINAL (v0.2):
+    // auto ef_c = [&](long a, long b) { return un(a,b,7) - 0.5*(un(a,b,4)*un(a,b,4) + un(a,b,5)*un(a,b,5) + un(a,b,6)*un(a,b,6)); };
+    // NEW (2026-12-03): moved unchanged to StepCtxE::ef_c (energy_exchange.cc); forwarder
+    auto ef_c = [&](long a, long b) { return ctxe.ef_c(a, b); };
+    // ORIGINAL (v0.2):
+    // auto setEf = [&](long a, long b, double e) { un(a,b,7) = e + 0.5*(un(a,b,4)*un(a,b,4) + un(a,b,5)*un(a,b,5) + un(a,b,6)*un(a,b,6)); };
+    // NEW (2026-12-03): moved unchanged to StepCtxE::setEf (energy_exchange.cc); forwarder
+    auto setEf = [&](long a, long b, double e) { ctxe.setEf(a, b, e); };
     // e_f rate: d_t e_f + div[(e_f + p) v] = 0 (the field-fluid exchange is applied in the EM step); flux on the
     // SD2 interface states, central part Rc and LxF part Rl with the fluid spectral radius (as Hx/Hy_flux_2d_SD2)
-    auto efl_rhs = [&](doublearray2d& Rc, doublearray2d& Rl) {
-        doublearray1d uv(L);
-        auto st = [&](const doublearray3d& U, long a, long b, double& e, double& fx, double& fy, double& rx, double& ry) {
-            for (long q = 0; q < L; q++) uv(q) = U(a,b,q);
-            double r = uv(0), vx = uv(1)/r, vy = uv(2)/r, vz = uv(3)/r;
-            double kin = 0.5*r*(vx*vx + vy*vy + vz*vz);
-            double pp = (gam_p - 1.0)*(uv(7) - kin - 0.5*(uv(4)*uv(4) + uv(5)*uv(5) + uv(6)*uv(6)));
-            e = kin + pp/(gam_p - 1.0); fx = (e + pp)*vx; fy = (e + pp)*vy;
-            spectral_radii(uv, parameters, rx, ry); };
-        for (k = 2; k < K+2; k++)
-            for (j = 2; j < J+2; j++)
-            {
-                double el, fxl, fyl, rxl, ryl, er, fxr, fyr, rxr, ryr, Fc[4], Fl[4];
-                st(u_E, j, k, el, fxl, fyl, rxl, ryl); st(u_W, j+1, k, er, fxr, fyr, rxr, ryr);
-                Fc[0] = 0.5*(fxl + fxr); Fl[0] = -0.5*std::max(rxl, rxr)*(er - el);
-                st(u_E, j-1, k, el, fxl, fyl, rxl, ryl); st(u_W, j, k, er, fxr, fyr, rxr, ryr);
-                Fc[1] = 0.5*(fxl + fxr); Fl[1] = -0.5*std::max(rxl, rxr)*(er - el);
-                st(u_N, j, k, el, fxl, fyl, rxl, ryl); st(u_S, j, k+1, er, fxr, fyr, rxr, ryr);
-                Fc[2] = 0.5*(fyl + fyr); Fl[2] = -0.5*std::max(ryl, ryr)*(er - el);
-                st(u_N, j, k-1, el, fxl, fyl, rxl, ryl); st(u_S, j, k, er, fxr, fyr, rxr, ryr);
-                Fc[3] = 0.5*(fyl + fyr); Fl[3] = -0.5*std::max(ryl, ryr)*(er - el);
-                Rc(j,k) = -(Fc[0] - Fc[1])/dx_cell(j) - (Fc[2] - Fc[3])/dy_cell(k);
-                Rl(j,k) = -(Fl[0] - Fl[1])/dx_cell(j) - (Fl[2] - Fl[3])/dy_cell(k);
-            }
-    };
+    // ORIGINAL (v0.2):
+    // auto efl_rhs = [&](doublearray2d& Rc, doublearray2d& Rl) {
+    //     doublearray1d uv(L);
+    //     auto st = [&](const doublearray3d& U, long a, long b, double& e, double& fx, double& fy, double& rx, double& ry) {
+    //         for (long q = 0; q < L; q++) uv(q) = U(a,b,q);
+    //         double r = uv(0), vx = uv(1)/r, vy = uv(2)/r, vz = uv(3)/r;
+    //         double kin = 0.5*r*(vx*vx + vy*vy + vz*vz);
+    //         double pp = (gam_p - 1.0)*(uv(7) - kin - 0.5*(uv(4)*uv(4) + uv(5)*uv(5) + uv(6)*uv(6)));
+    //         e = kin + pp/(gam_p - 1.0); fx = (e + pp)*vx; fy = (e + pp)*vy;
+    //         spectral_radii(uv, parameters, rx, ry); };
+    //     for (k = 2; k < K+2; k++)
+    //         for (j = 2; j < J+2; j++)
+    //         {
+    //             double el, fxl, fyl, rxl, ryl, er, fxr, fyr, rxr, ryr, Fc[4], Fl[4];
+    //             st(u_E, j, k, el, fxl, fyl, rxl, ryl); st(u_W, j+1, k, er, fxr, fyr, rxr, ryr);
+    //             Fc[0] = 0.5*(fxl + fxr); Fl[0] = -0.5*std::max(rxl, rxr)*(er - el);
+    //             st(u_E, j-1, k, el, fxl, fyl, rxl, ryl); st(u_W, j, k, er, fxr, fyr, rxr, ryr);
+    //             Fc[1] = 0.5*(fxl + fxr); Fl[1] = -0.5*std::max(rxl, rxr)*(er - el);
+    //             st(u_N, j, k, el, fxl, fyl, rxl, ryl); st(u_S, j, k+1, er, fxr, fyr, rxr, ryr);
+    //             Fc[2] = 0.5*(fyl + fyr); Fl[2] = -0.5*std::max(ryl, ryr)*(er - el);
+    //             st(u_N, j, k-1, el, fxl, fyl, rxl, ryl); st(u_S, j, k, er, fxr, fyr, rxr, ryr);
+    //             Fc[3] = 0.5*(fyl + fyr); Fl[3] = -0.5*std::max(ryl, ryr)*(er - el);
+    //             Rc(j,k) = -(Fc[0] - Fc[1])/dx_cell(j) - (Fc[2] - Fc[3])/dy_cell(k);
+    //             Rl(j,k) = -(Fl[0] - Fl[1])/dx_cell(j) - (Fl[2] - Fl[3])/dy_cell(k);
+    //         }
+    // };
+    // NEW (2026-12-03): moved unchanged to StepCtxE::efl_rhs (energy_exchange.cc); forwarder
+    auto efl_rhs = [&](doublearray2d& Rc, doublearray2d& Rl) { ctxe.efl_rhs(Rc, Rl); };
     // e_f is held through an EM half step (B changes, e_f does not), then the exchange of that half is added
-    auto keep_ef = [&]() { for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) Ekeep(j,k) = ef_c(j,k); };
-    auto restore_ef = [&]() { for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) setEf(j, k, Ekeep(j,k));
-                              boundary_conditions(un, parameters, id, p); };
+    // ORIGINAL (v0.2):
+    // auto keep_ef = [&]() { for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) Ekeep(j,k) = ef_c(j,k); };
+    // NEW (2026-12-03): moved unchanged to StepCtxE::keep_ef (energy_exchange.cc); forwarder
+    auto keep_ef = [&]() { ctxe.keep_ef(); };
+    // ORIGINAL (v0.2):
+    // auto restore_ef = [&]() { for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) setEf(j, k, Ekeep(j,k));
+    //                           boundary_conditions(un, parameters, id, p); };
+    // NEW (2026-12-03): moved unchanged to StepCtxE::restore_ef (energy_exchange.cc); forwarder
+    auto restore_ef = [&]() { ctxe.restore_ef(); };
     auto efb_apply = [&]() {
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eQ)(j,k)); (*eQ)(j,k) = 0.0; }
         // NEW (2026-11-20): electron entropy source (gamma-1) n^{1-gamma} Q_e

@@ -199,5 +199,27 @@ struct StepCtx
     void em_subcycle(double t_target);   // em_subcycle.cc
     // @MEMBERS@
 };
+
+// NEW (2026-12-03): StepCtxE -- StepCtx plus the Formulation B fluid-step arrays and constant declared later in
+// evolution_2d_SD2 (gam_p, Pc, Pl, Ekeep, Et0; still allocated there) and the StepState itself (diagnostic clocks).
+struct StepCtxE : StepCtx
+{
+    const double& gam_p;
+    doublearray2d& Pc;
+    doublearray2d& Pl;
+    doublearray2d& Ekeep;
+    doublearray2d& Et0;
+    StepState& step_state;
+    StepCtxE(const StepCtx& c, const double& gam_p_, doublearray2d& Pc_, doublearray2d& Pl_, doublearray2d& Ekeep_,
+             doublearray2d& Et0_, StepState& st_)
+        : StepCtx(c), gam_p(gam_p_), Pc(Pc_), Pl(Pl_), Ekeep(Ekeep_), Et0(Et0_), step_state(st_) {}
+    // member functions (former lambdas and diagnostic blocks of evolution_2d_SD2), by file
+    double ef_c(long a, long b);   // energy_exchange.cc
+    void setEf(long a, long b, double e);   // energy_exchange.cc
+    void efl_rhs(doublearray2d& Rc, doublearray2d& Rl);   // energy_exchange.cc
+    void keep_ef();   // energy_exchange.cc
+    void restore_ef();   // energy_exchange.cc
+    // @MEMBERS_E@
+};
 }
 #endif
