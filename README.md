@@ -1,11 +1,10 @@
 # REGEN2d — REconnection and magnetoGENesis in 2D
 
 REGEN2d is a 2.5D extended-MHD solver for two problems at the heart of
-plasma magnetism: how magnetic fields **reconnect** (Hall physics and
+plasma astrophysics: how magnetic fields **reconnect** (Hall physics and
 electron inertia break the frozen-in condition) and how they are
 **generated** from nothing (the Biermann battery, from electron pressure
-gradients not aligned with density gradients). It was called IHMHD2d
-through v0.2.
+gradients not aligned with density gradients). Recently rebranded from IHMHD2d to REGEN2d.
 
 It is built on CentPack, the central-scheme package of Balbás and Tadmor.
 The magnetic field is advanced with constrained transport, which keeps
