@@ -219,6 +219,8 @@ struct StepCtxE : StepCtx
     void efl_rhs(doublearray2d& Rc, doublearray2d& Rl);   // energy_exchange.cc
     void keep_ef();   // energy_exchange.cc
     void restore_ef();   // energy_exchange.cc
+    void efb_apply();   // energy_exchange.cc
+    void efb_stress();   // energy_exchange.cc
     // @MEMBERS_E@
 };
 }

@@ -249,3 +249,49 @@ void CENTPACK::StepCtxE::keep_ef()
 void CENTPACK::StepCtxE::restore_ef()
 { for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) setEf(j, k, Ekeep(j,k));
                               boundary_conditions(un, parameters, id, p); }
+
+void CENTPACK::StepCtxE::efb_apply()
+{
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eQ)(j,k)); (*eQ)(j,k) = 0.0; }
+        // NEW (2026-11-20): electron entropy source (gamma-1) n^{1-gamma} Q_e
+        // NEW (2026-11-24): hyper-resistive energy flux divergence (design 3.1), e_f only
+        if (pe_on && eta_H > 0.0)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eDH)(j,k)); (*eDH)(j,k) = 0.0; }
+        // NEW (2026-11-29): Hall transport of electron energy, design 9.2 (replaces the enthalpy flux of the fluid step)
+        if (pe_on)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eHf)(j,k)); (*eHf)(j,k) = 0.0; }
+        if (pe_on)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+            {
+                double src = (gam_p - 1.0)*pow(un(j,k,0), 1.0 - gam_p)*(*eQe)(j,k);
+                un(j,k,8) += src; (*eQe)(j,k) = 0.0;
+                pe_src_cum += src*dx_cell(j)*dy_cell(k);   // NEW (2026-11-21): rank-local budget for the PE line
+                if (src < 0.0) pe_src_neg++;
+            }
+        boundary_conditions(un, parameters, id, p); }
+
+void CENTPACK::StepCtxE::efb_stress()
+{
+        efb_snap(*eT, false);
+        const doublearray3d& B = *eT;
+        const double ddx = dx_cell(2), ddy = dy_cell(2), d2 = de*de;
+        auto Jxy = [&](long a, long b) { return  (B(a,b+1,2) - B(a,b,2))/ddy; };                     // Jx on y-face (a,b+1/2)
+        auto Jyx = [&](long a, long b) { return -(B(a+1,b,2) - B(a,b,2))/ddx; };                     // Jy on x-face (a+1/2,b)
+        auto Jzn = [&](long a, long b) { return (B(a+1,b,1) - B(a,b,1))/ddx - (B(a,b+1,0) - B(a,b,0))/ddy; };   // node
+        auto fx = [&](long a, long b, double* f) {   // x-face (a+1/2, b)
+            double jx = 0.25*(Jxy(a,b) + Jxy(a,b-1) + Jxy(a+1,b) + Jxy(a+1,b-1));
+            double jy = Jyx(a,b), jz = 0.5*(Jzn(a,b) + Jzn(a,b-1)), j2 = jx*jx + jy*jy + jz*jz;
+            f[0] = d2*(jx*jx - 0.5*j2); f[1] = d2*jx*jy; f[2] = d2*jx*jz; };
+        auto fy = [&](long a, long b, double* f) {   // y-face (a, b+1/2)
+            double jy = 0.25*(Jyx(a,b) + Jyx(a-1,b) + Jyx(a,b+1) + Jyx(a-1,b+1));
+            double jx = Jxy(a,b), jz = 0.5*(Jzn(a,b) + Jzn(a-1,b)), j2 = jx*jx + jy*jy + jz*jz;
+            f[0] = d2*jy*jx; f[1] = d2*(jy*jy - 0.5*j2); f[2] = d2*jy*jz; };
+        for (k = 2; k < K+2; k++)
+            for (j = 2; j < J+2; j++)
+            {
+                double fe[3], fw_[3], fn[3], fs[3];
+                fx(j, k, fe); fx(j-1, k, fw_); fy(j, k, fn); fy(j, k-1, fs);
+                for (l = 0; l < 3; l++)
+                    (*eDm)(j,k,l) = -dt_fluid*((fe[l] - fw_[l])/ddx + (fn[l] - fs[l])/ddy);
+            }
+    }
