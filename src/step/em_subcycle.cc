@@ -192,3 +192,115 @@ void CENTPACK::StepCtx::em_stage(double a0, double a1)
 
         boundary_conditions(un, parameters, id, p);
     }
+
+void CENTPACK::StepCtx::em_subcycle(double t_target)
+{
+        int nsub = 0;
+        while (t_em < t_target)
+        {
+            // --- whistler CFL, per cell, global min ---
+            double dtp_em = 1.0e30;
+            double rx, ry;
+            for (k = 2; k < K+2; k++)
+                for (j = 2; j < J+2; j++)
+                {
+                    for (l = 0; l < L; l++) u_cell(l) = un(j,k,l);
+                    spectral_radii_em(u_cell, dx_cell(j), dy_cell(k), di, rx, ry);
+                    double rate = rx/dx_cell(j) + ry/dy_cell(k);
+                    // NEW (2026-10-31): whistler capped at omega_ce by electron inertia:
+                    // omega(k) = di|B| k^2 / (rho (1 + de^2 k^2)) at k^2 = khat^2_max = 4/dx^2 + 4/dy^2
+                    if (de > 0.0)
+                        rate /= 1.0 + de*de*(4.0/(dx_cell(j)*dx_cell(j)) + 4.0/(dy_cell(k)*dy_cell(k)));
+                    // NEW (2026-11-06): + the c_whistler_inertia upwind speed c d_i|B| khat/(rho (1 + d_e^2 khat^2)) / h
+                    // per direction, khat = pi/h (d_e > 0 only), at the same cfl_em
+                    // ORIGINAL (pre-2026-11-07):
+                    // if (de > 0.0 && c_wi > 0.0)
+                    // {
+                    //     double Bm = sqrt(u_cell(4)*u_cell(4) + u_cell(5)*u_cell(5) + u_cell(6)*u_cell(6)), rr = std::max(u_cell(0), 0.1);
+                    //     for (int q = 0; q < 2; q++)
+                    //     {
+                    //         double h = q ? dy_cell(k) : dx_cell(j);
+                    //         double kh = M_PI/h;
+                    //         rate += c_wi*di*Bm*kh/(rr*(1.0 + de*de*kh*kh))/h;
+                    //     }
+                    // }
+                    // NEW (2026-11-07): term removed from the EM step (no effect on results at 1/2x, 1x, 2x
+                    // for c = 0.5; doubled wall time). The upwind speed stays in C_flux_em.
+                    if (rate > 0.0)
+                        dtp_em = std::min(dtp_em, cfl_em/rate);
+                    // parabolic limit of the explicit 4th-order term (SSP-RK3 real-axis
+                    // stability ~2.5; max eigenvalue of lap^2 on the 5-point lattice 64/h^4)
+                    if (eta_H > 0.0)
+                    {
+                        double h = std::min(dx_cell(j), dy_cell(k));
+                        // ORIGINAL (pre-2026-11-06):
+                        // dtp_em = std::min(dtp_em, 2.5*h*h*h*h/(64.0*eta_H));
+                        // NEW (2026-11-06): the eta_H term acts on B', so B relaxes at eta_H lam^2/(1 + d_e^2 lam),
+                        // lam_max = 8/h^2; the factor 2.0 keeps |R_RK3| <= 1 together with |omega dt| <= 1
+                        if (de > 0.0)
+                            dtp_em = std::min(dtp_em, 2.0*(1.0 + 8.0*de*de/(h*h))*h*h*h*h/(64.0*eta_H));
+                        else
+                            dtp_em = std::min(dtp_em, 2.5*h*h*h*h/(64.0*eta_H));
+                    }
+                }
+
+            if (std::isnan(dtp_em) || std::isinf(dtp_em))
+                MPI_Abort(MPI_COMM_WORLD, 1);
+
+            MPI_Allreduce(&dtp_em, &dt_em, 1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+            dt_em = std::min(dt_em, t_target - t_em);   // land exactly on target
+
+            for (j = 2; j < J+2; j++) lambda_em(j) = dt_em/dx_cell(j);
+            for (k = 2; k < K+2; k++) mu_em(k)     = dt_em/dy_cell(k);
+
+            // --- SSP-RK3 (Shu-Osher): stable for the imaginary whistler eigenvalues
+            //     without upwind damping, |omega*dt_em| <= sqrt(3) ---
+            for (k = 2; k < K+2; k++)
+                for (j = 2; j < J+2; j++)
+                {
+                    Bx0(j,k) = B1_xf(j,k,0);
+                    By0(j,k) = B2_yf(j,k,0);
+                    Bz0(j,k) = un(j,k,6);
+                }
+            // NEW (2026-10-31): with d_e > 0 the RK3 base state is B'
+            if (de > 0.0)
+                for (k = 2; k < K+2; k++)
+                    for (j = 2; j < J+2; j++)
+                    {
+                        Bx0(j,k) = (*Bp1)(j,k,0);
+                        By0(j,k) = (*Bp2)(j,k,0);
+                        Bz0(j,k) = (*Bpz)(j,k,0);
+                    }
+
+            // (Butcher weights of this scheme, for the dissipation integrals: 1/6, 1/6, 2/3)
+            // ORIGINAL (pre-2026-11-06):
+            // em_rhs(1.0/6.0);  em_stage(0.0,     1.0);       // u1 = u0 + L(u0)
+            // em_rhs(1.0/6.0);  em_stage(0.75,    0.25);      // u2 = 3/4 u0 + 1/4 (u1 + L(u1))
+            // em_rhs(2.0/3.0);  em_stage(1.0/3.0, 2.0/3.0);   // u3 = 1/3 u0 + 2/3 (u2 + L(u2))
+            // NEW (2026-11-06): d_e > 0 runs the same three stages through efb_substep (energy exchange)
+            if (efb) efb_substep();
+            else
+            {
+            em_rhs(1.0/6.0);  em_stage(0.0,     1.0);       // u1 = u0 + L(u0)
+            em_rhs(1.0/6.0);  em_stage(0.75,    0.25);      // u2 = 3/4 u0 + 1/4 (u1 + L(u1))
+            em_rhs(2.0/3.0);  em_stage(1.0/3.0, 2.0/3.0);   // u3 = 1/3 u0 + 2/3 (u2 + L(u2))
+            }
+
+            // NEW (2026-11-29): PE_BAT, the E_pe part of Cz_em over this sub-step (E_pe frozen in the half step, so the
+            // three SSP-RK3 stages integrate it exactly as dt_em x rate); wall y-faces carry no Ex, as in C_flux_em
+            // ORIGINAL (2026-11-29, before design 9.2; E_pe now changes per stage, so PE_BAT accumulates in efb_substep):
+            // if (pe_on && pe_bat_field)
+            //     for (k = 2; k < K+2; k++)
+            //         for (j = 2; j < J+2; j++)
+            //         {
+            //             double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+            //             double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+            //             (*pe_bat_field)(j,k) += dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
+            //         }
+            nsub++;
+            t_em += dt_em;
+        }
+        
+        if (id == 0) printf("  EM sub-steps: %d\n", nsub);
+
+    }

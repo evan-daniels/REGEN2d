@@ -195,6 +195,8 @@ struct StepCtx
     double efb_JE(const doublearray3d& B, const doublearray3d& E, long a, long b);   // energy_exchange.cc
     double efb_divG(const doublearray3d& Fd, const doublearray3d& G, long a, long b);   // energy_exchange.cc
     double efb_wd(const doublearray3d& Bd, const doublearray3d& P, const doublearray3d& B, const doublearray3d& Cd, long a, long b);   // energy_exchange.cc
+    void efb_substep();   // energy_exchange.cc
+    void em_subcycle(double t_target);   // em_subcycle.cc
     // @MEMBERS@
 };
 }
