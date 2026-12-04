@@ -6,8 +6,12 @@ CXX      ?= mpicxx
 CXXFLAGS ?= -std=c++11 -O3
 NP       ?= 10
 
-CORE    = $(wildcard src/core/*.cc)
-PHYSICS = $(wildcard src/physics/*.cc)
+# ORIGINAL (pre-2026-12-03):
+# CORE    = $(wildcard src/core/*.cc)
+# PHYSICS = $(wildcard src/physics/*.cc)
+# NEW (2026-12-03): REGEN2d layout (docs/regen_layout.md); headers stay flat in include/
+CORE    = $(wildcard src/core/*.cc src/core/*/*.cc)
+PHYSICS = $(wildcard src/fluid/*.cc src/em/*.cc src/ohm/*.cc src/step/*.cc src/problems/*.cc src/physics/*.cc)
 
 .PHONY: all test test_helmholtz test_energy regress clean
 
@@ -18,16 +22,16 @@ IHMHD2d: $(CORE) $(PHYSICS) src/main.cc $(wildcard include/*.h)
 	  $(FFTW_DIR)/lib/libfftw3.a -o IHMHD2d
 
 # Unit test: Helmholtz solve/apply with wall images (round-off residuals)
-tests/test_helmholtz_walls: tests/test_helmholtz_walls.cc src/physics/helmholtz_walls.cc src/physics/boundary_conditions.cc
+tests/test_helmholtz_walls: tests/test_helmholtz_walls.cc src/ohm/electron_inertia.cc src/core/mpi/boundary_conditions.cc
 	mpicxx -std=c++11 -O2 -Iinclude/ -I$(FFTW_DIR)/include tests/test_helmholtz_walls.cc \
-	  src/physics/helmholtz_walls.cc src/physics/boundary_conditions.cc \
-	  src/core/doublearray*.cc $(FFTW_DIR)/lib/libfftw3.a -o tests/test_helmholtz_walls
+	  src/ohm/electron_inertia.cc src/core/mpi/boundary_conditions.cc \
+	  src/core/arrays/doublearray*.cc $(FFTW_DIR)/lib/libfftw3.a -o tests/test_helmholtz_walls
 
 # Unit test: energy identities (a) H symmetric with walls, (b) staggered product rule, (4) local field-energy law
-tests/test_energy_identities: tests/test_energy_identities.cc src/physics/helmholtz_walls.cc src/physics/boundary_conditions.cc
+tests/test_energy_identities: tests/test_energy_identities.cc src/ohm/electron_inertia.cc src/core/mpi/boundary_conditions.cc
 	mpicxx -std=c++11 -O2 -Iinclude/ -I$(FFTW_DIR)/include tests/test_energy_identities.cc \
-	  src/physics/helmholtz_walls.cc src/physics/boundary_conditions.cc \
-	  src/core/doublearray*.cc $(FFTW_DIR)/lib/libfftw3.a -o tests/test_energy_identities
+	  src/ohm/electron_inertia.cc src/core/mpi/boundary_conditions.cc \
+	  src/core/arrays/doublearray*.cc $(FFTW_DIR)/lib/libfftw3.a -o tests/test_energy_identities
 
 test_helmholtz: tests/test_helmholtz_walls
 	cd tests && mpirun -np 1 ./test_helmholtz_walls && mpirun -np 4 ./test_helmholtz_walls
