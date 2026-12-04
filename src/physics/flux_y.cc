@@ -45,4 +45,7 @@ void CENTPACK::flux_y(const doublearray1d& u, const doublearray1d& parameters, c
     if (USE_NONIDEAL_POYNTING) {
         g(7) += (Enz*Bx - Enx*Bz);               // + (E_n x B)_y
     }
+    // NEW (2026-11-20): electron entropy n s_e (L = 9), advected with v here; the Hall part is added in evolution
+    if (u.getIndex1Size() > 8)
+        g(8) = u(8)*vy;
 }

@@ -31,7 +31,13 @@ void CENTPACK::boundary_conditions(doublearray3d& u, const doublearray1d& parame
 
 	// parameters: 0 gamma, 1 problem, 2 eta, 3 di  (eta = parameters(2), di = parameters(3) in evolution)
 	int problem = (int) parameters(1);
-	bool walls  = (problem == 1) && (L == 8);   // parity below assumes the 8-component un layout
+	// ORIGINAL (pre-2026-11-20):
+	// bool walls  = (problem == 1) && (L == 8);   // parity below assumes the 8-component un layout
+	// NEW (2026-11-20): L = 9 adds n s_e (component 8, even across the wall)
+	// ORIGINAL (2026-11-20):
+	// bool walls  = (problem == 1) && (L == 8 || L == 9);
+	// NEW (2026-12-01): problem 10 (barotropic with walls) also has conducting walls in y
+	bool walls  = (problem == 1 || problem == 10) && (L == 8 || L == 9);
 
 	// y-boundaries: no communication needed
 	for (l = 0; l < L; l++)

@@ -27,7 +27,13 @@ fail=0
 # canon() { grep -oE 'dt=[0-9]\.[0-9]{16}e[+-][0-9]+' "$1" | sort -u; grep 'EM sub-steps' "$1" | sort; }
 # NEW (2026-11-07): exactly two exponent digits followed by a non-digit (an interleaved digit gave e-016)
 canon() { grep -oE 'dt=[0-9]\.[0-9]{16}e[+-][0-9]{2}([^0-9]|$)' "$1" | grep -oE 'dt=[0-9.e+-]{22}' | sort -u; grep 'EM sub-steps' "$1" | sort; }
-canon steps.txt > steps_canon.txt; canon "$REF/steps.txt" > ref_canon.txt
+# ORIGINAL (pre-2026-11-29):
+# canon steps.txt > steps_canon.txt; canon "$REF/steps.txt" > ref_canon.txt
+# NEW (2026-11-29): an interleaved rank line can splice a run-time value after dt= (seen: dt=1.126...e+00). For this
+# run take only complete step records (dt=...,cpu_t) from run.log, as regress_de02.sh does; the stored reference
+# steps.txt has the commas stripped, so it keeps the filter above.
+canon_run() { grep -oE 'dt=[0-9]\.[0-9]{16}e[+-][0-9]{2},cpu_t' "$1" | grep -oE 'dt=[0-9.e+-]{22}' | sort -u; grep 'EM sub-steps' "$1" | sort; }
+canon_run run.log > steps_canon.txt; canon "$REF/steps.txt" > ref_canon.txt
 cmp -s steps_canon.txt ref_canon.txt || { echo "FAIL: time steps / EM sub-steps differ"; fail=1; }
 cmp -s energy_log.txt "$REF/energy_log.txt" || { echo "FAIL: energy_log.txt differs"; fail=1; }
 n=0

@@ -120,9 +120,15 @@ int CENTPACK::centpack_2d_SD2(int id, int p)
 		}
 
 	// reconnection (problem 1): conducting walls in y; Orszag-Tang (problem 0): periodic
-	int ywalls = ((int) parameters(1) == 1);
+	// ORIGINAL (pre-2026-12-01):
+	// int ywalls = ((int) parameters(1) == 1);
+	//
+	// if (ywalls)
+	// {
+	// NEW (2026-12-01): problem 10 (barotropic with walls, B = 0) has the walls but not the GEM flux function
+	int ywalls = ((int) parameters(1) == 1 || (int) parameters(1) == 10);
 
-	if (ywalls)
+	if ((int) parameters(1) == 1)
 	{
 		// GEM / reconnection: seed faces from the flux function at cell corners,
 		//   Bx = d(psi)/dy,  By = -d(psi)/dx   ->  discrete div B = 0 to round-off.
@@ -160,6 +166,23 @@ int CENTPACK::centpack_2d_SD2(int id, int p)
 		boundary_conditions(un, parameters, id, p);
 	}
 
+	// NEW (2026-11-20): electron pressure (L = 9): problems 0-3 split the initial p as p_e = Te_Ti/(1 + Te_Ti) p,
+	// n s_e = p_e n^{1-gamma}; problems >= 4 set component 8 in initial_conditions (docs/pe_design.md 6)
+	if (L == 9 && (int) parameters(1) < 4)
+	{
+		const double tt = (parameters.getIndex1Size() > 10) ? parameters(10) : 0.0, g = parameters(0);
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double r  = un(j,k,0);
+				double m2 = un(j,k,1)*un(j,k,1) + un(j,k,2)*un(j,k,2) + un(j,k,3)*un(j,k,3);
+				double b2 = un(j,k,4)*un(j,k,4) + un(j,k,5)*un(j,k,5) + un(j,k,6)*un(j,k,6);
+				double pr = (g - 1.0)*(un(j,k,7) - 0.5*m2/r - 0.5*b2);
+				un(j,k,8) = tt/(1.0 + tt)*pr*pow(r, 1.0 - g);
+			}
+		boundary_conditions(un, parameters, id, p);
+	}
+
 	// ------------------------------------------------------------------------
 	// Energy log (rank 0 writes energy_log.txt at every output):
 	//   magnetic, kinetic, thermal energy (cell centred) and the cumulative
@@ -192,6 +215,16 @@ int CENTPACK::centpack_2d_SD2(int id, int p)
 		// the evolved energy equation does not include it.
 		const double de_log = (parameters.getIndex1Size() > 8) ? parameters(8) : 0.0;
 		double ekin_e = 0.0;
+		// NEW (2026-11-20): electron internal energy W_e = sum p_e/(gamma-1) dA when L = 9 (pe_log.txt)
+		double w_e = 0.0;
+		if (L == 9)
+		{
+			double le = 0.0, g = parameters(0);
+			for (k = 2; k < K+2; k++)
+				for (j = 2; j < J+2; j++)
+					le += un(j,k,8)*pow(un(j,k,0), g - 1.0)/(g - 1.0)*dx_cell(j)*dy_cell(k);
+			MPI_Allreduce(&le, &w_e, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+		}
 		if (de_log > 0.0)
 		{
 			double le = 0.0;
@@ -230,6 +263,14 @@ int CENTPACK::centpack_2d_SD2(int id, int p)
 				fprintf(f, "%.6f %.10e %.10e %.10e %.10e %.10e %.10e %.6f %.6f\n",
 				        t, glb[0], glb[1], glb[2], glb[3], glb[4], glb[5], s1, s2);
 			fclose(f);
+			// NEW (2026-11-20): L = 9: pe_log.txt, t and W_e (energy_log.txt is unchanged)
+			if (L == 9)
+			{
+				FILE* fp = fopen("pe_log.txt", first ? "w" : "a");
+				if (first) fprintf(fp, "# t W_e\n");
+				fprintf(fp, "%.6f %.10e\n", t, w_e);
+				fclose(fp);
+			}
 		}
 	};
 

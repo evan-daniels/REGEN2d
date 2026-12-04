@@ -12,6 +12,8 @@
 #include<string>
 #include<iostream>
 
+extern doublearray2d* pe_bat_field;   // NEW (2026-11-29): PE_BAT diagnostic (electron_pressure.cc)
+
 namespace CENTPACK
 {
 
@@ -83,7 +85,18 @@ namespace CENTPACK
 	// ORIGINAL (pre-2026-11-06):
 	// void C_flux_em(const doublearray2d& rho_N, const doublearray2d& rho_S, const doublearray2d& rho_E, const doublearray2d& rho_W, const doublearray3d& B_N, const doublearray3d& B_S, const doublearray3d& B_E, const doublearray3d& B_W, const doublearray3d& E_N, const doublearray3d& E_S, const doublearray3d& E_E, const doublearray3d& E_W, const doublearray1d& lambda_em, const doublearray1d& mu_em, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& di, doublearray2d& Cx_em, doublearray2d& Cy_em, doublearray2d& Cz_em, const int& ywall=0, const double& s_B=1.0, const double& s_Bz=1.0, const doublearray3d* E_hyper=0, const double& c_whistler=0.0);
 	// NEW (2026-11-06): + c_whistler_inertia (c_wi), d_e and the edge-E* export (IHMHD2d)
-	void C_flux_em(const doublearray2d& rho_N, const doublearray2d& rho_S, const doublearray2d& rho_E, const doublearray2d& rho_W, const doublearray3d& B_N, const doublearray3d& B_S, const doublearray3d& B_E, const doublearray3d& B_W, const doublearray3d& E_N, const doublearray3d& E_S, const doublearray3d& E_E, const doublearray3d& E_W, const doublearray1d& lambda_em, const doublearray1d& mu_em, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& di, doublearray2d& Cx_em, doublearray2d& Cy_em, doublearray2d& Cz_em, const int& ywall=0, const double& s_B=1.0, const double& s_Bz=1.0, const doublearray3d* E_hyper=0, const double& c_whistler=0.0, const double& c_wi=0.0, const double& de=0.0, doublearray3d* Eedge=0);
+	// ORIGINAL (pre-2026-11-20):
+	// void C_flux_em(const doublearray2d& rho_N, const doublearray2d& rho_S, const doublearray2d& rho_E, const doublearray2d& rho_W, const doublearray3d& B_N, const doublearray3d& B_S, const doublearray3d& B_E, const doublearray3d& B_W, const doublearray3d& E_N, const doublearray3d& E_S, const doublearray3d& E_E, const doublearray3d& E_W, const doublearray1d& lambda_em, const doublearray1d& mu_em, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& di, doublearray2d& Cx_em, doublearray2d& Cy_em, doublearray2d& Cz_em, const int& ywall=0, const double& s_B=1.0, const double& s_Bz=1.0, const doublearray3d* E_hyper=0, const double& c_whistler=0.0, const double& c_wi=0.0, const double& de=0.0, doublearray3d* Eedge=0);
+	// NEW (2026-11-20): + E_pe, the electron-pressure edge field (docs/pe_design.md); 0 = v0.1
+	void C_flux_em(const doublearray2d& rho_N, const doublearray2d& rho_S, const doublearray2d& rho_E, const doublearray2d& rho_W, const doublearray3d& B_N, const doublearray3d& B_S, const doublearray3d& B_E, const doublearray3d& B_W, const doublearray3d& E_N, const doublearray3d& E_S, const doublearray3d& E_E, const doublearray3d& E_W, const doublearray1d& lambda_em, const doublearray1d& mu_em, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& di, doublearray2d& Cx_em, doublearray2d& Cy_em, doublearray2d& Cz_em, const int& ywall=0, const double& s_B=1.0, const double& s_Bz=1.0, const doublearray3d* E_hyper=0, const double& c_whistler=0.0, const double& c_wi=0.0, const double& de=0.0, doublearray3d* Eedge=0, const doublearray3d* E_pe=0);
+	// NEW (2026-11-20): electron pressure (electron_pressure.cc, docs/pe_design.md)
+	void pe_edge_field(const doublearray3d& un, const double& gamma, const double& di, const double& dx, const double& dy, doublearray3d& E_pe);
+	void pe_face_current(const doublearray3d& un, const double& dx, const double& dy, const int& ywall, doublearray2d& Jx_xf, doublearray2d& Jy_yf);
+	void pe_fluid_rhs(const doublearray3d& u_N, const doublearray3d& u_S, const doublearray3d& u_E, const doublearray3d& u_W, const doublearray2d& Jx_xf, const doublearray2d& Jy_yf, const double& gamma, const double& di, const double& dx, const double& dy, doublearray2d& Rs, doublearray2d& Re);
+	double pe_heat_cell(const doublearray3d& B, const double& eta, const double& eta_H, const double& dx, const double& dy, const long& a, const long& b);
+	void pe_hyper_flux_div(const doublearray3d& B, const double& eta_H, const double& dx, const double& dy, const int& ywall, doublearray2d& D);   // NEW (2026-11-24)
+	void pe_hall_stage(const doublearray3d& un, const double& gamma, const double& di, const double& alpha, const double& dx, const double& dy, const int& ywall, doublearray3d& E_pe, doublearray2d& Rq, doublearray2d& Ref);   // NEW (2026-11-29), design 9.2
+	void pe_grad_field(const doublearray3d& un, const double& gamma, const double& di, const double& dx, const double& dy, doublearray3d& E_pe);   // NEW (2026-12-01), PE_NOBAT twin runs
 
 	double hyper_em(const doublearray3d& B1_xf, const doublearray3d& B2_yf, const doublearray3d& un, const doublearray1d& dx_interface, const doublearray1d& dy_interface, const double& eta_H, doublearray3d& E_hyper);
 

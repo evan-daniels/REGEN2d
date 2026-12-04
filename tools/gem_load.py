@@ -24,7 +24,10 @@ class Run:
         self.y = np.loadtxt(os.path.join(path, "mesh_files", "y")).ravel()
         self.dx = self.x[1] - self.x[0]
         self.dy = self.y[1] - self.y[0]
-        tf = sorted(glob.glob(os.path.join(path, "t_files", "t_*")))
+        # ORIGINAL (pre-2026-11-21):
+        # tf = sorted(glob.glob(os.path.join(path, "t_files", "t_*")))
+        # NEW (2026-11-21): numeric order (string order puts t_1000 right after t_100 for runs with > 1000 frames)
+        tf = sorted(glob.glob(os.path.join(path, "t_files", "t_*")), key=lambda f: int(os.path.basename(f)[2:]))
         self.t = np.array([float(open(f).read().split()[0]) for f in tf])
         # the last write can repeat t_final to round-off; keep only increasing times
         n_ok = 1

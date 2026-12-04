@@ -36,6 +36,7 @@
 
 #include "centpack_2d_SD2.h"
 #include <cstdlib>
+#include <sys/stat.h>   // NEW (2026-11-29): mkdir for PE_BAT
 #include <cstdio>
 
 // NEW (2026-11-06): IHMHD2d. For d_e > 0 the step uses Formulation B (energy-conserving electron inertia,
@@ -73,7 +74,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     // const double c_whistler = (n_par > 7) ? parameters(7) : 0.0;   // whistler fraction in the EM upwinding speed
     // NEW (2026-11-06): the uncapped c_whistler option is removed (README.md); slot 7 is read but ignored
     const double c_whistler_removed = (n_par > 7) ? parameters(7) : 0.0;
-    const bool   walls  = ((int) parameters(1) == 1);   // reconnection: conducting walls in y
+    // ORIGINAL (pre-2026-12-01):
+    // const bool   walls  = ((int) parameters(1) == 1);   // reconnection: conducting walls in y
+    // NEW (2026-12-01): problem 10 (barotropic with walls, design 10.1 test) also has conducting walls in y
+    const bool   walls  = ((int) parameters(1) == 1 || (int) parameters(1) == 10);
     const int    yw_J   = walls ? 3 : 0;                  // ghost-fill modes for boundary_conditions_ct
     const int    yw_Bx  = walls ? 1 : 0;
     const int    yw_By  = walls ? 2 : 0;
@@ -95,8 +99,27 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         }
         told = true;
     }
-    // NEW (2026-11-06): Formulation B with the conservative fluid energy is the d_e > 0 scheme
-    const bool   efb    = (de > 0.0);
+    // NEW (2026-11-20): electron pressure (docs/pe_design.md). Te_Ti = parameters(10) > 0 switches it on and needs
+    //   L = 9 (un(:,:,8) = n s_e, s_e = p_e/n^gamma); f_e = parameters(11) (default 1) = share of eta, eta_H heating to
+    //   electrons. Off (Te_Ti = 0, L = 8) every operation is the v0.1 one.
+    const double Te_Ti  = (n_par > 10) ? parameters(10) : 0.0;
+    // ORIGINAL (pre-2026-11-29): f_e = parameters(11) was the electron share of both eta and eta_H heating
+    // const double f_e    = (n_par > 11) ? parameters(11) : 1.0;
+    // NEW (2026-11-29): Ohmic heating eta|J|^2 always goes to electrons; parameters(11) (same slot) is now f_eH, the
+    //   electron share of the hyper-resistive heating only (default 1). Inputs with slot 11 = 1 are reproduced exactly;
+    //   an old input with f_e < 1 now means f_eH < 1 with all Ohmic heating to electrons.
+    const double f_eH   = (n_par > 11) ? parameters(11) : 1.0;
+    const bool   pe_on  = (Te_Ti > 0.0);
+    if ((pe_on && L != 9) || (!pe_on && L != 8))
+    {
+        if (id == 0) printf("IHMHD2d: L = %ld with Te_Ti = %g; electron pressure needs L = 9 exactly when Te_Ti > 0\n", L, Te_Ti);
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+    // ORIGINAL (pre-2026-11-20):
+    // // NEW (2026-11-06): Formulation B with the conservative fluid energy is the d_e > 0 scheme
+    // const bool   efb    = (de > 0.0);
+    // NEW (2026-11-20): Formulation B also carries electron pressure at d_e = 0
+    const bool   efb    = (de > 0.0) || pe_on;
     doublearray3d* efb_edge = 0;   // edge E* export from C_flux_em, set during Formulation B sub-steps
     const int    hz_x   = walls ? HZ_NEU : HZ_PER;           // Helmholtz kind per component
     const int    hz_y   = walls ? HZ_DIR : HZ_PER;
@@ -105,8 +128,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     const double cfl_em = .2;
 
     // Fluid components updated by the central scheme (B = 4,5,6 excluded)
-    const int n_fluid = 5;
-    const int fluid_comp[n_fluid] = {0, 1, 2, 3, 7};
+    // ORIGINAL (pre-2026-11-20):
+    // const int n_fluid = 5;
+    // const int fluid_comp[n_fluid] = {0, 1, 2, 3, 7};
+    // NEW (2026-11-20): + n s_e (component 8) with electron pressure on
+    const int n_fluid = pe_on ? 6 : 5;
+    const int fluid_comp[6] = {0, 1, 2, 3, 7, 8};
 
     // ---------- fluid arrays ----------
     doublearray3d u_N(J+4,K+4,L), u_S(J+4,K+4,L), u_E(J+4,K+4,L), u_W(J+4,K+4,L);
@@ -173,6 +200,53 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         if (id == 0) printf("INERTIA2d: electron inertia on, d_e = %g (d_e/dx = %.2f)\n", de, de/hx);
     }
 
+    // NEW (2026-11-20): electron-pressure edge field (frozen with rho, v during an EM half step), face J and rates
+    static doublearray3d *Epe = 0;
+    static double pe_src_cum = 0.0;   // NEW (2026-11-21): cumulative sum of the entropy source x dA (rank-local)
+    static double pe_wall_cum = 0.0;  // NEW (2026-12-03): cumulative n s_e change from the Hall transport x dA (rank-local);
+                                      // the interior faces telescope (x periodic), so this is the flux through the y walls
+    static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
+    static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
+    static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
+    static bool pe_nobat = false;               // NEW (2026-12-01): PE_NOBAT twin runs
+    static doublearray2d *eHq0 = 0, *eHf = 0;  // NEW (2026-11-29): design 9.2 (see efb_substep)
+    const double gam_e = parameters(0);
+    if (pe_on && Epe == 0)
+    {
+        double dev = 0.0;
+        for (j = 2; j < J+2; j++) dev = std::max(dev, std::fabs(dx_cell(j) - dx_cell(2)));
+        for (k = 2; k < K+2; k++) dev = std::max(dev, std::fabs(dy_cell(k) - dy_cell(2)));
+        if (dev > 1e-12*std::min(dx_cell(2), dy_cell(2)))
+        {
+            if (id == 0) printf("IHMHD2d: electron pressure needs a uniform mesh\n");
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
+        Epe = new doublearray3d(J+4,K+4,3);
+        PJx = new doublearray2d(J+4,K+4); PJy = new doublearray2d(J+4,K+4);
+        Prs = new doublearray2d(J+4,K+4); Pre = new doublearray2d(J+4,K+4); eQe = new doublearray2d(J+4,K+4);
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eQe)(j,k) = 0.0;
+        eDH = new doublearray2d(J+4,K+4); eDs = new doublearray2d(J+4,K+4);
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eDH)(j,k) = (*eDs)(j,k) = 0.0;
+        // NEW (2026-11-29): design 9.2, n s_e at the sub-step start and the e_f Hall-transport accumulator
+        eHq0 = new doublearray2d(J+4,K+4); eHf = new doublearray2d(J+4,K+4);
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*eHq0)(j,k) = (*eHf)(j,k) = 0.0;
+        // ORIGINAL (pre-2026-11-29):
+        // if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
+        // NEW (2026-11-29):
+        if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, Ohmic heating to electrons, f_eH = %g\n", Te_Ti, f_eH);
+        // NEW (2026-11-29): PE_BAT=1 (environment) accumulates the battery source -int curl(E_pe) dt; diagnostic only
+        // NEW (2026-12-01): PE_NOBAT=1 (environment) removes the battery part of E_pe for twin runs; off by default
+        pe_nobat = (getenv("PE_NOBAT") != 0);
+        if (pe_nobat && id == 0) printf("IHMHD2d: PE_NOBAT on, battery part of E_pe removed (gradient part only)\n");
+        if (getenv("PE_BAT"))
+        {
+            pe_bat_field = new doublearray2d(J+4,K+4);
+            for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*pe_bat_field)(j,k) = 0.0;
+            mkdir("bat_files", 0755);
+            if (id == 0) printf("IHMHD2d: PE_BAT on, battery source written to bat_files\n");
+        }
+    }
+
     // ------------------------------------------------------------------------
     // J = curl B on the interior; ghosts filled by y-boundary (periodic or wall) / MPI-x exchange
     // ------------------------------------------------------------------------
@@ -208,6 +282,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     v_W(j,k,l) = u_W(j,k,l+1)/u_W(j,k,0);
                 }
             }
+        // NEW (2026-11-20): E_pe from the cell n, n s_e at the freeze time
+        // ORIGINAL (2026-11-20 to 2026-11-29):
+        // if (pe_on) pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        // NEW (2026-11-29): E_pe = M^T G is recomputed per EM stage by pe_hall_stage (design 9.2), in efb_substep
     };
 
     // ------------------------------------------------------------------------
@@ -241,7 +319,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         diss(2) += w*dt_em*lor;
 
         // NEW (2026-10-31): d_e = 0 keeps the original calls unchanged (bit-identical to MHD2d)
-        if (de == 0.0)
+        // ORIGINAL (pre-2026-11-20):
+        // if (de == 0.0)
+        // NEW (2026-11-20): d_e = 0 with electron pressure takes the branch below the original one
+        if (de == 0.0 && !pe_on)
         {
         reconstruction_em(un, Jc, B1_xf, B2_yf, B_N, B_S, B_E, B_W,
                           J_N, J_S, J_E, J_W,
@@ -256,6 +337,20 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                   // eta_H > 0.0 ? &E_hyper : 0, c_whistler);
                   // NEW (2026-11-06): c_whistler removed (0 = the value of every CentPackL reference and paper run)
                   eta_H > 0.0 ? &E_hyper : 0, 0.0);
+        }
+        // NEW (2026-11-20): d_e = 0, electron pressure on: the original operations plus E_pe and the edge export
+        else if (de == 0.0)
+        {
+        reconstruction_em(un, Jc, B1_xf, B2_yf, B_N, B_S, B_E, B_W,
+                          J_N, J_S, J_E, J_W,
+                          dx_cell, dx_interface, dy_cell, dy_interface, alpha);
+        electric_field(rho_N, rho_S, rho_E, rho_W, v_N, v_S, v_E, v_W,
+                       B_N, B_S, B_E, B_W, J_N, J_S, J_E, J_W,
+                       E_N, E_S, E_E, E_W, di, eta);
+        C_flux_em(rho_N, rho_S, rho_E, rho_W, B_N, B_S, B_E, B_W,
+                  E_N, E_S, E_E, E_W, lambda_em, mu_em,
+                  dx_interface, dy_interface, di, Cx_em, Cy_em, Cz_em, walls ? 1 : 0, s_B, s_Bz,
+                  eta_H > 0.0 ? &E_hyper : 0, 0.0, 0.0, 0.0, efb_edge, Epe);
         }
         else
         {
@@ -287,7 +382,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                       // ORIGINAL (pre-2026-11-06):
                       // eta_H > 0.0 ? &E_hyper : 0, c_whistler);
                       // NEW (2026-11-06): capped whistler upwind (c_whistler_inertia); edge E* exported for Formulation B
-                      eta_H > 0.0 ? &E_hyper : 0, 0.0, c_wi, de, efb_edge);
+                      // ORIGINAL (pre-2026-11-20):
+                      // eta_H > 0.0 ? &E_hyper : 0, 0.0, c_wi, de, efb_edge);
+                      // NEW (2026-11-20): + E_pe (null when electron pressure is off)
+                      eta_H > 0.0 ? &E_hyper : 0, 0.0, c_wi, de, efb_edge, pe_on ? Epe : 0);
         }
     };
 
@@ -451,13 +549,44 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 2; k < K+2; k++)
             for (j = 2; j < J+2; j++)
             { (*eW0)(j,k) = efb_w(*eB0, Pn, j, k); (*eDiv)(j,k) = 0.0; (*eJE)(j,k) = 0.0; (*eWd)(j,k) = 0.0; }
+        // NEW (2026-11-29): design 9.2, n s_e base state of the sub-step
+        if (pe_on) for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) (*eHq0)(j,k) = un(j,k,8);
         for (int s = 0; s < 3; s++)
         {
             efb_snap(*eBs, false);
             if (efb_log) efb_snap(Pn, true);
+            // NEW (2026-11-29): design 9.2, E_pe = M^T G and the Hall rates from the stage Bz and n s_e (n frozen)
+            if (pe_on) pe_hall_stage(un, gam_e, di, alpha, dx_cell(2), dy_cell(2), walls ? 1 : 0, *Epe, *Prs, *Pre);
+            // NEW (2026-12-01): PE_NOBAT twin runs, the field sees only the gradient part of E_pe (no battery)
+            if (pe_on && pe_nobat) pe_grad_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
             efb_edge = eE;
             em_rhs(BW[s]);
             efb_edge = 0;
+            // NEW (2026-11-29): design 9.2, n s_e takes the same Shu-Osher stage as B (so the sub-step change is
+            // dt_em sum_s b_s Rq_s), e_f accumulates dt_em b_s (phi Rq - A[J^c.E_pe]); PE_BAT per stage likewise.
+            // em_stage below fills the ghosts of n s_e (boundary_conditions on un).
+            if (pe_on)
+            {
+                for (k = 2; k < K+2; k++)
+                    for (j = 2; j < J+2; j++)
+                    {
+                        (*eHf)(j,k) += BW[s]*dt_em*(*Pre)(j,k);
+                        un(j,k,8) = A0[s]*(*eHq0)(j,k) + A1[s]*(un(j,k,8) + dt_em*(*Prs)(j,k));
+                        pe_wall_cum += BW[s]*dt_em*(*Prs)(j,k)*dx_cell(j)*dy_cell(k);   // NEW (2026-12-03)
+                    }
+                if (pe_bat_field)
+                    for (k = 2; k < K+2; k++)
+                        for (j = 2; j < J+2; j++)
+                        {
+                            // ORIGINAL (2026-11-29):
+                            // double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+                            // double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+                            // NEW (2026-12-01): design 10.1, the wall edges carry the gradient part of E_pe
+                            double ex_t = (*Epe)(j,k,0);
+                            double ex_b = (*Epe)(j,k-1,0);
+                            (*pe_bat_field)(j,k) += BW[s]*dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
+                        }
+            }
             if (efb_log)
             {
                 for (k = 2; k < K+2; k++)
@@ -477,12 +606,42 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                     double d = efb_divS(*eBs, *eE, j, k);
                     if (de > 0.0) d += 0.5*de*de*efb_divG(*eBd, *eBs, j, k);
                     (*eDiv)(j,k) += BW[s]*d;
+                    // NEW (2026-11-20): electron heating (eta, eta_H) from the stage field, design 3
+                    if (pe_on)
+                        // ORIGINAL (pre-2026-11-29):
+                        // (*eQe)(j,k) += BW[s]*dt_em*f_e*pe_heat_cell(*eBs, eta, eta_H, dx_cell(2), dy_cell(2), j, k);
+                        // NEW (2026-11-29): Ohmic all to electrons, hyper-resistive share f_eH. At f_eH = 1 the original
+                        // single call (one fused rounding of the eta_H term; the split sum differs in the last bit)
+                        if (f_eH == 1.0)
+                            (*eQe)(j,k) += BW[s]*dt_em*pe_heat_cell(*eBs, eta, eta_H, dx_cell(2), dy_cell(2), j, k);
+                        else
+                            (*eQe)(j,k) += BW[s]*dt_em*(pe_heat_cell(*eBs, eta, 0.0, dx_cell(2), dy_cell(2), j, k)
+                                                        + f_eH*pe_heat_cell(*eBs, 0.0, eta_H, dx_cell(2), dy_cell(2), j, k));
                     if (efb_log)
                     {
                         (*eJE)(j,k) += BW[s]*efb_JE(*eBs, *eE, j, k);
                         (*eWd)(j,k) += BW[s]*efb_wd(*eBd, Pn, *eBs, *eCd, j, k);
                     }
                 }
+            // NEW (2026-12-01): design 10.1 option (b). The gradient-part Ex on the wall edges would carry the Poynting
+            // flux -Ex Bz out through the wall; the conductor's potential carries it back, so it is booked into the
+            // wall-row e_f instead: e_f += dt_em b_s (wall part of efb_divS). eDiv keeps it, so the per-cell EFB check
+            // is unchanged; the total (field + e_f) has no wall flux.
+            if (pe_on && walls)
+            {
+                const double ddy = hy > 0.0 ? hy : dy_cell(2);
+                for (j = 2; j < J+2; j++)
+                {
+                    (*eHf)(j,2)   += BW[s]*dt_em*( (*eE)(j,1,2)*0.5*((*eBs)(j,1,2) + (*eBs)(j,2,2))/ddy);
+                    (*eHf)(j,K+1) += BW[s]*dt_em*(-(*eE)(j,K+1,2)*0.5*((*eBs)(j,K+1,2) + (*eBs)(j,K+2,2))/ddy);
+                }
+            }
+            // NEW (2026-11-24): hyper-resistive energy flux, e_f += dt_em b_s D (design 3.1)
+            if (pe_on && eta_H > 0.0)
+            {
+                pe_hyper_flux_div(*eBs, eta_H, dx_cell(2), dy_cell(2), walls ? 1 : 0, *eDs);
+                for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) (*eDH)(j,k) += BW[s]*dt_em*(*eDs)(j,k);
+            }
         }
         // end of sub-step: exchange to e_f, per cell
         efb_snap(*eT, false);
@@ -615,6 +774,17 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
             em_rhs(2.0/3.0);  em_stage(1.0/3.0, 2.0/3.0);   // u3 = 1/3 u0 + 2/3 (u2 + L(u2))
             }
 
+            // NEW (2026-11-29): PE_BAT, the E_pe part of Cz_em over this sub-step (E_pe frozen in the half step, so the
+            // three SSP-RK3 stages integrate it exactly as dt_em x rate); wall y-faces carry no Ex, as in C_flux_em
+            // ORIGINAL (2026-11-29, before design 9.2; E_pe now changes per stage, so PE_BAT accumulates in efb_substep):
+            // if (pe_on && pe_bat_field)
+            //     for (k = 2; k < K+2; k++)
+            //         for (j = 2; j < J+2; j++)
+            //         {
+            //             double ex_t = (walls && k == K+1) ? 0.0 : (*Epe)(j,k,0);
+            //             double ex_b = (walls && k == 2) ? 0.0 : (*Epe)(j,k-1,0);
+            //             (*pe_bat_field)(j,k) += dt_em*(-((*Epe)(j,k,1) - (*Epe)(j-1,k,1))/dx_cell(j) + (ex_t - ex_b)/dy_cell(k));
+            //         }
             nsub++;
             t_em += dt_em;
         }
@@ -705,6 +875,21 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
                               boundary_conditions(un, parameters, id, p); };
     auto efb_apply = [&]() {
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eQ)(j,k)); (*eQ)(j,k) = 0.0; }
+        // NEW (2026-11-20): electron entropy source (gamma-1) n^{1-gamma} Q_e
+        // NEW (2026-11-24): hyper-resistive energy flux divergence (design 3.1), e_f only
+        if (pe_on && eta_H > 0.0)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eDH)(j,k)); (*eDH)(j,k) = 0.0; }
+        // NEW (2026-11-29): Hall transport of electron energy, design 9.2 (replaces the enthalpy flux of the fluid step)
+        if (pe_on)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) { setEf(j, k, ef_c(j,k) + (*eHf)(j,k)); (*eHf)(j,k) = 0.0; }
+        if (pe_on)
+            for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+            {
+                double src = (gam_p - 1.0)*pow(un(j,k,0), 1.0 - gam_p)*(*eQe)(j,k);
+                un(j,k,8) += src; (*eQe)(j,k) = 0.0;
+                pe_src_cum += src*dx_cell(j)*dy_cell(k);   // NEW (2026-11-21): rank-local budget for the PE line
+                if (src < 0.0) pe_src_neg++;
+            }
         boundary_conditions(un, parameters, id, p); };
     // electron-inertia stress -div T_e, T_e = d_e^2 (J J - 1/2 |J|^2 I), compact J (C^T B) averaged to the fluid
     // faces; B is frozen in the fluid step, so one evaluation serves both Heun stages (x dt_fluid)
@@ -735,6 +920,43 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
             }
     };
 
+    // NEW (2026-11-29): PE_HALL_TEST=1 (debug entry, docs/pe_design.md 9.1): on the initial state, write per cell the
+    // electron energy rate implied by the Hall flux of n s_e, A = n^{gamma-1} R_s/(gamma-1), and what e_f receives,
+    // B = R_e + A[J.E_pe], with the solver's own routines (reconstruction_2d_SD2, pe_face_current, pe_fluid_rhs,
+    // pe_edge_field, efb_JE on the E_pe part of the edge field), to hall_test_pNNN.txt; then stop. Used by
+    // tests/test_pe_hall.sh on problem 7.
+    if (pe_on && getenv("PE_HALL_TEST"))
+    {
+        // ORIGINAL (2026-11-29, before design 9.2):
+        // reconstruction_2d_SD2(un, u_N, u_S, u_E, u_W, dx_cell, dx_interface, dy_cell, dy_interface, alpha);
+        // pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
+        // pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        // pe_edge_field(un, gam_e, di, dx_cell(2), dy_cell(2), *Epe);
+        // NEW (2026-11-29): design 9.2. Prs = -div F_s, Pre = phi Rq - A[J^c.E_pe] (pe_hall_stage), so B = Pre + JE with JE
+        // from efb_JE (independent of pe_hall_stage's own edge booking); A - B must be round-off
+        pe_hall_stage(un, gam_e, di, alpha, dx_cell(2), dy_cell(2), walls ? 1 : 0, *Epe, *Prs, *Pre);
+        efb_snap(*eT, false);
+        doublearray3d Et(J+4,K+4,3);   // edge-field layout of efb_JE: 0 Ez nodes, 1 Ey x-faces, 2 Ex y-faces
+        for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++)
+        { Et(j,k,0) = 0.0; Et(j,k,1) = (*Epe)(j,k,1); Et(j,k,2) = (*Epe)(j,k,0); }
+        if (walls) for (j = 0; j < J+4; j++) Et(j,1,2) = Et(j,K+1,2) = 0.0;
+        char fn[40]; sprintf(fn, "hall_test_p%03d.txt", id);
+        FILE* f = fopen(fn, "w");
+        fprintf(f, "# j_global k A B Re JE (cells, 0-based); Re = e_f Hall rate beside Q (design 9.2)\n");
+        for (k = 2; k < K+2; k++)
+            for (j = 2; j < J+2; j++)
+            {
+                double A = pow(un(j,k,0), gam_p - 1.0)*(*Prs)(j,k)/(gam_p - 1.0);
+                double JE = efb_JE(*eT, Et, j, k);
+                fprintf(f, "%ld %ld %.17e %.17e %.17e %.17e\n", (long) id*J + j - 2, k - 2, A, (*Pre)(j,k) + JE, (*Pre)(j,k), JE);
+            }
+        fclose(f);
+        MPI_Barrier(MPI_COMM_WORLD);
+        if (id == 0) printf("PE_HALL_TEST: wrote hall_test_p*.txt\n");
+        MPI_Finalize();
+        exit(0);
+    }
+
     // NEW (2026-11-06): step sequence; every efb branch is d_e > 0 only, so d_e = 0 is the original sequence
     // ---- EM half step 1: v at t^n ----
     reconstruction_2d_SD2(un, u_N, u_S, u_E, u_W, dx_cell, dx_interface, dy_cell, dy_interface, alpha);
@@ -754,6 +976,15 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         efl_rhs(Pc, Pl);
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
         { Ekeep(j,k) = ef_c(j,k); Et0(j,k) = Pc(j,k) + Pl(j,k); }
+        // NEW (2026-11-20): Hall flux of n s_e and the electron enthalpy flux of e_f (B frozen: one face J per step)
+        // ORIGINAL (2026-11-20 to 2026-11-29); NEW (2026-11-29): the Hall transport is in the EM sub-cycle (design 9.2)
+        // if (pe_on)
+        // {
+        //     pe_face_current(un, dx_cell(2), dy_cell(2), walls ? 1 : 0, *PJx, *PJy);
+        //     pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        //     for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        //     { C0(j,k,8) += dt_fluid*(*Prs)(j,k); Et0(j,k) += (*Pre)(j,k); }
+        // }
     }
     for (int n = 0; n < n_fluid; n++)
     {
@@ -772,6 +1003,14 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     {
         for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) for (l = 0; l < 3; l++) C1(j,k,l+1) += (*eDm)(j,k,l);
         efl_rhs(Pc, Pl);
+        // NEW (2026-11-20): electron Hall and enthalpy fluxes at the stage-1 state
+        // ORIGINAL (2026-11-20 to 2026-11-29); NEW (2026-11-29): the Hall transport is in the EM sub-cycle (design 9.2)
+        // if (pe_on)
+        // {
+        //     pe_fluid_rhs(u_N, u_S, u_E, u_W, *PJx, *PJy, gam_p, di, dx_cell(2), dy_cell(2), *Prs, *Pre);
+        //     for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        //     { C1(j,k,8) += dt_fluid*(*Prs)(j,k); Pc(j,k) += (*Pre)(j,k); }
+        // }
     }
     for (int n = 0; n < n_fluid; n++)
     {
@@ -800,6 +1039,35 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         efb_sQ = efb_sJE = efb_sR = 0.0;
     }
 
+    // NEW (2026-11-20): electron pressure diagnostics per fluid step: min p_i, min p_e (abort if p_i < 0)
+    if (pe_on)
+    {
+        double mn[2] = {1.0e300, 1.0e300}, g[2];
+        double sm[3] = {0.0, pe_src_cum, (double) pe_src_neg}, gs[3];   // NEW (2026-11-21): sum n s_e dA, source, negatives
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) sm[0] += un(j,k,8)*dx_cell(j)*dy_cell(k);
+        MPI_Allreduce(sm, gs, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            double r = un(j,k,0), pe = un(j,k,8)*pow(r, gam_p - 1.0);
+            double pt = (gam_p - 1.0)*ef_c(j,k) - (gam_p - 1.0)*0.5*(un(j,k,1)*un(j,k,1) + un(j,k,2)*un(j,k,2) + un(j,k,3)*un(j,k,3))/r;
+            mn[0] = std::min(mn[0], pt - pe); mn[1] = std::min(mn[1], pe);
+        }
+        MPI_Allreduce(mn, g, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+        static double t_pe = 0.0; t_pe += dt_fluid;
+        // ORIGINAL (2026-11-20):
+        // if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
+        // NEW (2026-11-21): + S = sum n s_e dA, the cumulative heating source and the count of negative sources
+        if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e S %.15e src %.15e nneg %.0f\n", t_pe, g[0], g[1], gs[0], gs[1], gs[2]);
+        // NEW (2026-12-03): cumulative n s_e through the conducting y walls (design 10.1a); budget dS = dsrc + dwall
+        { double gw = 0.0; MPI_Allreduce(&pe_wall_cum, &gw, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+          if (id == 0) printf("PEWALL t %.5f wall %.15e\n", t_pe, gw); }
+        if (g[0] < 0.0)
+        {
+            if (id == 0) printf("IHMHD2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
+    }
+
     // NEW (2026-11-06): EDRIFT=1 (environment): total energy sum e_f + 1/2 <B, B'> per fluid step (B' = B at d_e = 0);
     // diagnostic only, it changes nothing in the solution
     if (getenv("EDRIFT"))
@@ -816,5 +1084,30 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         MPI_Allreduce(l2, g2, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         static double t_ed = 0.0; t_ed += dt_fluid;
         if (id == 0) printf("EDRIFT t %.5f Ef %.12e EB %.12e Etot %.12e\n", t_ed, g2[0], g2[1], g2[0] + g2[1]);
+        // NEW (2026-12-02): the same total at full precision, with the fluid step number (separate line so parsers of
+        // the EDRIFT line are unaffected)
+        static long n_ed = 0; n_ed++;
+        // ORIGINAL (2026-12-02):
+        // if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e\n", n_ed, t_ed, g2[0] + g2[1]);
+        // NEW (2026-12-03): + the same total with compensated (Neumaier) summation per rank, the rank partials gathered
+        // and summed the same way on rank 0, to separate summation error of the diagnostic from changes of the state
+        // (long double is double on arm64, so it cannot be used)
+        auto nadd = [](double& s, double& c, double x) { double t = s + x;
+                                                         c += (std::fabs(s) >= std::fabs(x)) ? (s - t) + x : (x - t) + s; s = t; };
+        double cs = 0.0, cc = 0.0;
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            nadd(cs, cc, ef_c(j,k)*h1*h2);
+            if (de > 0.0) { nadd(cs, cc, 0.5*B1_xf(j,k,0)*(*Bp1)(j,k,0)*h1*h2); nadd(cs, cc, 0.5*B2_yf(j,k,0)*(*Bp2)(j,k,0)*h1*h2);
+                            nadd(cs, cc, 0.5*un(j,k,6)*(*Bpz)(j,k,0)*h1*h2); }
+            else          { nadd(cs, cc, 0.5*B1_xf(j,k,0)*B1_xf(j,k,0)*h1*h2); nadd(cs, cc, 0.5*B2_yf(j,k,0)*B2_yf(j,k,0)*h1*h2);
+                            nadd(cs, cc, 0.5*un(j,k,6)*un(j,k,6)*h1*h2); }
+        }
+        int np_ed; MPI_Comm_size(MPI_COMM_WORLD, &np_ed);
+        std::vector<double> all(2*np_ed); double parts[2] = {cs, cc};
+        MPI_Gather(parts, 2, MPI_DOUBLE, all.data(), 2, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        double ts = 0.0, tc = 0.0;
+        if (id == 0) for (int r = 0; r < 2*np_ed; r++) nadd(ts, tc, all[r]);
+        if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e Etot_c %.17e\n", n_ed, t_ed, g2[0] + g2[1], ts + tc);
     }
 }

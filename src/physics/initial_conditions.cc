@@ -155,6 +155,122 @@ void CENTPACK::initial_conditions(doublearray3d& un, const doublearray1d& parame
 		return;
 	}
 
+	// NEW (2026-11-20): electron-pressure tests (L = 9, component 8 = n s_e = p_e n^{1-gamma}), docs/pe_design.md 7.
+	//   Point values at cell centres. Box [0, 2pi]^2, periodic.
+	// problem 4: battery. B = 0, v = 0, n = 1 + a cos x, T_e = T0 (1 + b cos y), p_i = P0 - n T_e (total p uniform)
+	//   analytic  d_t Bz = -d_i (d_x n)(d_y T_e)/n = -d_i a b T0 sin x sin y/(1 + a cos x)
+	// NEW (2026-11-29): problem 7, manufactured field for the Hall-consistency test (tests/test_pe_hall.sh), periodic
+	//   n = 1 + 0.3 cos x cos 2y, s_e = 0.2 + 0.1 sin(x + y), Bz = sin x cos y (J in-plane, != 0), v = 0, Bx = By = 0
+	if (problem == 7)
+	{
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double x = x_cell(j), y = y_cell(k);
+				double n = 1.0 + 0.3*cos(x)*cos(2.0*y), s = 0.2 + 0.1*sin(x + y);
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,6) = sin(x)*cos(y);
+				un(j,k,7) = 1.0/(gamma - 1.0) + 0.5*un(j,k,6)*un(j,k,6);
+				un(j,k,8) = n*s;
+			}
+		return;
+	}
+	// NEW (2026-12-01): benchmarks A and C (docs/pe_benchmarks.md). Mirrored Sod tubes in a periodic x box [0, 2]:
+	//   inner x in [0.5, 1.5]: rho = 1, p = 1; outer: rho = 0.125 rho_mod, p = 0.1; v = 0, B = 0.
+	//   p_e = Te_Ti/(1 + Te_Ti) p (parameters(10)), n s_e = p_e n^{1-gamma}. Point values at cell centres.
+	// The input must have x_left = 0, x_right = 2. problem 8 (A): rho_mod = 1.
+	// problem 9 (C): rho_mod = 1 + a sin(k (y - y0)), a = parameters(12), k = parameters(13) (the y box is 2 pi/k);
+	//   parameters(14) = 1 is the control, rho_mod = 1 + a sin(2 pi (x - x0)) (modulated along x, periodic on the box).
+	if (problem == 8 || problem == 9)
+	{
+		const long np = parameters.getIndex1Size();
+		const double tt = (np > 10) ? parameters(10) : 1.0;
+		const double a  = (problem == 9 && np > 12) ? parameters(12) : 0.0;
+		const double kk = (np > 13) ? parameters(13) : 4.0;
+		const bool ctrl = (np > 14) && (parameters(14) == 1.0);
+		const double y0 = y_cell(2) - 0.5*dy_cell(2);   // y_bottom (y is not split over ranks)
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double xc = x_cell(j), yc = y_cell(k);
+				double xr = fmod(fmod(xc, 2.0) + 2.0, 2.0);   // position in the periodic box [0, 2) (input x_left = 0)
+				bool inner = (xr > 0.5 && xr < 1.5);
+				double mod = ctrl ? 1.0 + a*sin(2.0*M_PI*xr) : 1.0 + a*sin(kk*(yc - y0));
+				double n = inner ? 1.0 : 0.125*mod, pr = inner ? 1.0 : 0.1;
+				double pe = tt/(1.0 + tt)*pr;
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,7) = pr/(gamma - 1.0);
+				un(j,k,8) = pe*pow(n, 1.0 - gamma);
+			}
+		return;
+	}
+	if (problem == 4)
+	{
+		const double a = 0.2, b = 0.2, T0 = 0.1, P0 = 1.0;
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double n = 1.0 + a*cos(x_cell(j)), Te = T0*(1.0 + b*cos(y_cell(k))), pe = n*Te;
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,7) = P0/(gamma - 1.0);
+				un(j,k,8) = pe*pow(n, 1.0 - gamma);
+			}
+		return;
+	}
+	// problem 5: barotropic. n = 1 + 0.3 cos x cos y, p_e = s0 n^gamma, p_i = 2 s0 n^gamma, B = 0, v = 0
+	//   (flow develops; s_e stays s0 and the battery stays zero)
+	// NEW (2026-12-01): problem 10, the same state with conducting y walls (cos y is even about y = 0 and 2 pi), for the
+	//   wall rule of design 10.1: s_e uniform, so B_z must stay at round-off, wall rows included
+	// ORIGINAL (2026-11-20):
+	// if (problem == 5)
+	if (problem == 5 || problem == 10)
+	{
+		// ORIGINAL (2026-11-20):
+		// const double s0 = 0.3, Bx0 = 0.5;
+		// NEW (2026-11-21): B = 0, so the Hall term (Jz x B_inplane gives Bz) cannot mask the battery
+		const double s0 = 0.3, Bx0 = 0.0;
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double n = 1.0 + 0.3*cos(x_cell(j))*cos(y_cell(k));
+				for (l = 1; l < 7; l++) un(j,k,l) = 0.0;
+				un(j,k,0) = n;
+				un(j,k,4) = Bx0;
+				un(j,k,7) = 3.0*s0*pow(n, gamma)/(gamma - 1.0) + 0.5*Bx0*Bx0;
+				un(j,k,8) = s0*n;
+			}
+		return;
+	}
+	// problem 6: oblique linear waves. n = 1, B0 = (cos 60, sin 60, 0), total p = 0.5 (beta = 1),
+	//   p_e = Te_Ti/(1 + Te_Ti) p; modes k = 1..8 along x in vx, vz, By, Bz (fixed phases, eps each)
+	if (problem == 6)
+	{
+		const double pi = acos(-1.0), th = pi/3.0, B0 = 1.0, p0 = 0.5, eps = 1.0e-4;
+		const double tt = (parameters.getIndex1Size() > 10) ? parameters(10) : 0.0;
+		for (k = 0; k < K+4; k++)
+			for (j = 0; j < J+4; j++)
+			{
+				double vx = 0.0, vz = 0.0, by = 0.0, bz = 0.0, xc = x_cell(j);
+				for (int m = 1; m <= 8; m++)
+				{
+					vx += eps*cos(m*xc + 0.7*m*m);
+					vz += eps*cos(m*xc + 1.3*m);
+					by += eps*cos(m*xc + 0.4*m*m + 1.0);
+					bz += eps*cos(m*xc + 2.1*m);
+				}
+				double bx = B0*cos(th), byt = B0*sin(th) + by;
+				un(j,k,0) = 1.0;
+				un(j,k,1) = vx; un(j,k,2) = 0.0; un(j,k,3) = vz;
+				un(j,k,4) = bx; un(j,k,5) = byt; un(j,k,6) = bz;
+				un(j,k,7) = p0/(gamma - 1.0) + 0.5*(vx*vx + vz*vz) + 0.5*(bx*bx + byt*byt + bz*bz);
+				if (L > 8) un(j,k,8) = tt/(1.0 + tt)*p0;
+			}
+		return;
+	}
+
   if (problem == 0)
   {
 
