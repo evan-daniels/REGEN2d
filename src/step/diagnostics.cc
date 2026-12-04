@@ -57,3 +57,88 @@ void CENTPACK::StepCtxE::efb_log_line()
         efb_sQ = efb_sJE = efb_sR = 0.0;
     }
 }
+
+void CENTPACK::StepCtxE::pe_diagnostics()
+{
+    // NEW (2026-11-20): electron pressure diagnostics per fluid step: min p_i, min p_e (abort if p_i < 0)
+    if (pe_on)
+    {
+        double mn[2] = {1.0e300, 1.0e300}, g[2];
+        double sm[3] = {0.0, pe_src_cum, (double) pe_src_neg}, gs[3];   // NEW (2026-11-21): sum n s_e dA, source, negatives
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++) sm[0] += un(j,k,8)*dx_cell(j)*dy_cell(k);
+        MPI_Allreduce(sm, gs, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            double r = un(j,k,0), pe = un(j,k,8)*pow(r, gam_p - 1.0);
+            double pt = (gam_p - 1.0)*ef_c(j,k) - (gam_p - 1.0)*0.5*(un(j,k,1)*un(j,k,1) + un(j,k,2)*un(j,k,2) + un(j,k,3)*un(j,k,3))/r;
+            mn[0] = std::min(mn[0], pt - pe); mn[1] = std::min(mn[1], pe);
+        }
+        MPI_Allreduce(mn, g, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+        // ORIGINAL (v0.2):
+        // static double t_pe = 0.0; t_pe += dt_fluid;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        double& t_pe = step_state.t_pe; t_pe += dt_fluid;
+        // ORIGINAL (2026-11-20):
+        // if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
+        // NEW (2026-11-21): + S = sum n s_e dA, the cumulative heating source and the count of negative sources
+        if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e S %.15e src %.15e nneg %.0f\n", t_pe, g[0], g[1], gs[0], gs[1], gs[2]);
+        // NEW (2026-12-03): cumulative n s_e through the conducting y walls (design 10.1a); budget dS = dsrc + dwall
+        { double gw = 0.0; MPI_Allreduce(&pe_wall_cum, &gw, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+          if (id == 0) printf("PEWALL t %.5f wall %.15e\n", t_pe, gw); }
+        if (g[0] < 0.0)
+        {
+            if (id == 0) printf("IHMHD2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
+            MPI_Abort(MPI_COMM_WORLD, 1);
+        }
+    }
+}
+
+void CENTPACK::StepCtxE::edrift()
+{
+    if (getenv("EDRIFT"))
+    {
+        double ef = 0.0, eb = 0.0, g2[2], l2[2];
+        const double h1 = dx_cell(2), h2 = dy_cell(2);
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            ef += ef_c(j,k)*h1*h2;
+            if (de > 0.0) eb += 0.5*(B1_xf(j,k,0)*(*Bp1)(j,k,0) + B2_yf(j,k,0)*(*Bp2)(j,k,0) + un(j,k,6)*(*Bpz)(j,k,0))*h1*h2;
+            else          eb += 0.5*(B1_xf(j,k,0)*B1_xf(j,k,0) + B2_yf(j,k,0)*B2_yf(j,k,0) + un(j,k,6)*un(j,k,6))*h1*h2;
+        }
+        l2[0] = ef; l2[1] = eb;
+        MPI_Allreduce(l2, g2, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        // ORIGINAL (v0.2):
+        // static double t_ed = 0.0; t_ed += dt_fluid;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        double& t_ed = step_state.t_ed; t_ed += dt_fluid;
+        if (id == 0) printf("EDRIFT t %.5f Ef %.12e EB %.12e Etot %.12e\n", t_ed, g2[0], g2[1], g2[0] + g2[1]);
+        // NEW (2026-12-02): the same total at full precision, with the fluid step number (separate line so parsers of
+        // the EDRIFT line are unaffected)
+        // ORIGINAL (v0.2):
+        // static long n_ed = 0; n_ed++;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        long& n_ed = step_state.n_ed; n_ed++;
+        // ORIGINAL (2026-12-02):
+        // if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e\n", n_ed, t_ed, g2[0] + g2[1]);
+        // NEW (2026-12-03): + the same total with compensated (Neumaier) summation per rank, the rank partials gathered
+        // and summed the same way on rank 0, to separate summation error of the diagnostic from changes of the state
+        // (long double is double on arm64, so it cannot be used)
+        auto nadd = [](double& s, double& c, double x) { double t = s + x;
+                                                         c += (std::fabs(s) >= std::fabs(x)) ? (s - t) + x : (x - t) + s; s = t; };
+        double cs = 0.0, cc = 0.0;
+        for (k = 2; k < K+2; k++) for (j = 2; j < J+2; j++)
+        {
+            nadd(cs, cc, ef_c(j,k)*h1*h2);
+            if (de > 0.0) { nadd(cs, cc, 0.5*B1_xf(j,k,0)*(*Bp1)(j,k,0)*h1*h2); nadd(cs, cc, 0.5*B2_yf(j,k,0)*(*Bp2)(j,k,0)*h1*h2);
+                            nadd(cs, cc, 0.5*un(j,k,6)*(*Bpz)(j,k,0)*h1*h2); }
+            else          { nadd(cs, cc, 0.5*B1_xf(j,k,0)*B1_xf(j,k,0)*h1*h2); nadd(cs, cc, 0.5*B2_yf(j,k,0)*B2_yf(j,k,0)*h1*h2);
+                            nadd(cs, cc, 0.5*un(j,k,6)*un(j,k,6)*h1*h2); }
+        }
+        int np_ed; MPI_Comm_size(MPI_COMM_WORLD, &np_ed);
+        std::vector<double> all(2*np_ed); double parts[2] = {cs, cc};
+        MPI_Gather(parts, 2, MPI_DOUBLE, all.data(), 2, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        double ts = 0.0, tc = 0.0;
+        if (id == 0) for (int r = 0; r < 2*np_ed; r++) nadd(ts, tc, all[r]);
+        if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e Etot_c %.17e\n", n_ed, t_ed, g2[0] + g2[1], ts + tc);
+    }
+}

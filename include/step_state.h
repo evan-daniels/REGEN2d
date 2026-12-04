@@ -223,6 +223,8 @@ struct StepCtxE : StepCtx
     void efb_stress();   // energy_exchange.cc
     void pe_hall_test();   // diagnostics.cc
     void efb_log_line();   // diagnostics.cc
+    void pe_diagnostics();   // diagnostics.cc
+    void edrift();   // diagnostics.cc
     // @MEMBERS_E@
 };
 }
