@@ -49,8 +49,6 @@ void CENTPACK::StepCtxE::efb_log_line()
     {
         double a[3] = {efb_sQ, efb_sJE, efb_sR}, g[3];
         MPI_Allreduce(a, g, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        // ORIGINAL (v0.2):
-        // static double t_e = 0.0; t_e += dt_fluid;
         // NEW (2026-12-03): contents in StepState (step_state.h), same names
         double& t_e = step_state.t_e; t_e += dt_fluid;
         if (id == 0) printf("EFB t %.5f Q %+.9e JE %+.9e RRK %+.9e\n", t_e, g[0], g[1], g[2]);
@@ -74,8 +72,6 @@ void CENTPACK::StepCtxE::pe_diagnostics()
             mn[0] = std::min(mn[0], pt - pe); mn[1] = std::min(mn[1], pe);
         }
         MPI_Allreduce(mn, g, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
-        // ORIGINAL (v0.2):
-        // static double t_pe = 0.0; t_pe += dt_fluid;
         // NEW (2026-12-03): contents in StepState (step_state.h), same names
         double& t_pe = step_state.t_pe; t_pe += dt_fluid;
         // ORIGINAL (2026-11-20):
@@ -107,15 +103,11 @@ void CENTPACK::StepCtxE::edrift()
         }
         l2[0] = ef; l2[1] = eb;
         MPI_Allreduce(l2, g2, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        // ORIGINAL (v0.2):
-        // static double t_ed = 0.0; t_ed += dt_fluid;
         // NEW (2026-12-03): contents in StepState (step_state.h), same names
         double& t_ed = step_state.t_ed; t_ed += dt_fluid;
         if (id == 0) printf("EDRIFT t %.5f Ef %.12e EB %.12e Etot %.12e\n", t_ed, g2[0], g2[1], g2[0] + g2[1]);
         // NEW (2026-12-02): the same total at full precision, with the fluid step number (separate line so parsers of
         // the EDRIFT line are unaffected)
-        // ORIGINAL (v0.2):
-        // static long n_ed = 0; n_ed++;
         // NEW (2026-12-03): contents in StepState (step_state.h), same names
         long& n_ed = step_state.n_ed; n_ed++;
         // ORIGINAL (2026-12-02):
