@@ -1,5 +1,5 @@
 #!/bin/sh
-# regress_de0.sh [NP] -- d_e = 0 regression of IHMHD2d against tests/reference/ (CentPackL MHD2d, e2626bb, c_whistler = 0).
+# regress_de0.sh [NP] -- d_e = 0 regression of REGEN2d against tests/reference/ (CentPackL MHD2d, e2626bb, c_whistler = 0).
 # Runs GEM 1x (tests/reference/input, d_e = 0, t_final 1) on NP ranks (default 10; the reference was made on 10)
 # and requires bit-for-bit equality of:
 #   - the per-step time steps and EM sub-step counts (run.log),

@@ -41,7 +41,7 @@
 #include <sys/stat.h>   // NEW (2026-11-29): mkdir for PE_BAT
 #include <cstdio>
 
-// NEW (2026-11-06): IHMHD2d. For d_e > 0 the step uses Formulation B (energy-conserving electron inertia,
+// NEW (2026-11-06): REGEN2d (IHMHD2d through v0.2). For d_e > 0 the step uses Formulation B (energy-conserving electron inertia,
 //   see README.md): the fluid evolves e_f = 1/2 rho v^2 + p/(gamma-1) with no field source, the EM
 //   sub-steps hand the exact field-energy change to e_f cell by cell, and the momentum gets the
 //   electron-inertia stress -div T_e, T_e = d_e^2 (J J - 1/2 J^2 I), so the force is J x B'. The total
@@ -97,12 +97,12 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         if (!told && id == 0)
         {
             if (c_whistler_removed != 0.0)
-                printf("IHMHD2d: WARNING parameters(7) = c_whistler = %g is ignored (the uncapped c_whistler option was removed)\n", c_whistler_removed);
+                printf("REGEN2d: WARNING parameters(7) = c_whistler = %g is ignored (the uncapped c_whistler option was removed)\n", c_whistler_removed);
             if (de > 0.0)
-                printf("IHMHD2d: c_whistler_inertia = %g%s\n", c_wi, (n_par > 9) ? "" : " (default; par_count < 10)");
+                printf("REGEN2d: c_whistler_inertia = %g%s\n", c_wi, (n_par > 9) ? "" : " (default; par_count < 10)");
             // NEW (2026-11-07): the EM step no longer includes the capped upwind speed
             if (de > 0.0 && c_wi > 0.5)
-                printf("IHMHD2d: WARNING c_whistler_inertia = %g: values above the tested 0.5 may need a smaller EM step.\n", c_wi);
+                printf("REGEN2d: WARNING c_whistler_inertia = %g: values above the tested 0.5 may need a smaller EM step.\n", c_wi);
         }
         told = true;
     }
@@ -119,7 +119,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     const bool   pe_on  = (Te_Ti > 0.0);
     if ((pe_on && L != 9) || (!pe_on && L != 8))
     {
-        if (id == 0) printf("IHMHD2d: L = %ld with Te_Ti = %g; electron pressure needs L = 9 exactly when Te_Ti > 0\n", L, Te_Ti);
+        if (id == 0) printf("REGEN2d: L = %ld with Te_Ti = %g; electron pressure needs L = 9 exactly when Te_Ti > 0\n", L, Te_Ti);
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
     // ORIGINAL (pre-2026-11-20):
@@ -243,7 +243,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (k = 2; k < K+2; k++) dev = std::max(dev, std::fabs(dy_cell(k) - dy_cell(2)));
         if (dev > 1e-12*std::min(dx_cell(2), dy_cell(2)))
         {
-            if (id == 0) printf("IHMHD2d: electron pressure needs a uniform mesh\n");
+            if (id == 0) printf("REGEN2d: electron pressure needs a uniform mesh\n");
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
         Epe = new doublearray3d(J+4,K+4,3);
@@ -258,17 +258,17 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         // ORIGINAL (pre-2026-11-29):
         // if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, f_e = %g\n", Te_Ti, f_e);
         // NEW (2026-11-29):
-        if (id == 0) printf("IHMHD2d: electron pressure on, Te_Ti = %g, Ohmic heating to electrons, f_eH = %g\n", Te_Ti, f_eH);
+        if (id == 0) printf("REGEN2d: electron pressure on, Te_Ti = %g, Ohmic heating to electrons, f_eH = %g\n", Te_Ti, f_eH);
         // NEW (2026-11-29): PE_BAT=1 (environment) accumulates the battery source -int curl(E_pe) dt; diagnostic only
         // NEW (2026-12-01): PE_NOBAT=1 (environment) removes the battery part of E_pe for twin runs; off by default
         pe_nobat = (getenv("PE_NOBAT") != 0);
-        if (pe_nobat && id == 0) printf("IHMHD2d: PE_NOBAT on, battery part of E_pe removed (gradient part only)\n");
+        if (pe_nobat && id == 0) printf("REGEN2d: PE_NOBAT on, battery part of E_pe removed (gradient part only)\n");
         if (getenv("PE_BAT"))
         {
             pe_bat_field = new doublearray2d(J+4,K+4);
             for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (*pe_bat_field)(j,k) = 0.0;
             mkdir("bat_files", 0755);
-            if (id == 0) printf("IHMHD2d: PE_BAT on, battery source written to bat_files\n");
+            if (id == 0) printf("REGEN2d: PE_BAT on, battery source written to bat_files\n");
         }
     }
 
@@ -548,7 +548,7 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         for (int q = 0; q < 5; q++) { *a2[q] = new doublearray2d(J+4, K+4);
             for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) (**a2[q])(j,k) = 0.0; }
         for (int q = 0; q < 7; q++) for (k = 0; k < K+4; k++) for (j = 0; j < J+4; j++) for (l = 0; l < 3; l++) (**a3[q])(j,k,l) = 0.0;
-        if (id == 0) printf("IHMHD2d: Formulation B on (d_e = %g), EFB_CHECK %ld, EFB_LOG %d\n", de, efb_check, (int) efb_log);
+        if (id == 0) printf("REGEN2d: Formulation B on (d_e = %g), EFB_CHECK %ld, EFB_LOG %d\n", de, efb_check, (int) efb_log);
     }
     const int efb_yw[3] = {yw_Bx, yw_By, yw_Bx};
     // CT ghosts for each component of a 3-component lattice array (Bx: x-faces, By: y-faces, Bz: cells)

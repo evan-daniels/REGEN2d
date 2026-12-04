@@ -1,6 +1,6 @@
 #!/bin/sh
 # make_reference.sh CENTPACKL_DIR [NP] -- regenerate tests/reference/ from CentPackL MHD2d at commit e2626bb.
-# The reference is the d_e = 0 contract of IHMHD2d: same input, same rank count, bit-for-bit equal output.
+# The reference is the d_e = 0 contract of REGEN2d (IHMHD2d through v0.2): same input, same rank count, bit-for-bit equal output.
 # Input: tests/reference/input = samples/input_gem_1x_de0 (GEM 1x, d_i 1, eta 0.005, eta_H 0, d_e 0,
 #        c_whistler 0, t_final 1, dt_out 1). c_whistler = 0 as in every CentPackL reference and paper run.
 # Stored: steps.txt (dt of every fluid step and every "EM sub-steps" line of run.log), energy_log.txt,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# regress_de02.sh [NP] -- electron pressure off: IHMHD2d against the v0.1 binary (tests/IHMHD2d_v01, built from b8f3e3d)
+# regress_de02.sh [NP] -- electron pressure off: REGEN2d against the v0.1 binary (tests/IHMHD2d_v01, built from b8f3e3d)
 # on samples/input_gem_1x (d_e = 0.2, eta_H = 1e-4) to t = 1, and the same input with par_count = 12, Te_Ti = 0.
 # Requires bit-for-bit equality of every field file, energy_log.txt, the canonical dt / EM sub-step lines and EDRIFT.
 set -e

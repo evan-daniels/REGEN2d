@@ -1,4 +1,6 @@
-# IHMHD2d -- 2D Hall MHD with electron inertia (CentPack central scheme, CT EM solver)
+# ORIGINAL (v0.2): # IHMHD2d -- 2D Hall MHD with electron inertia (CentPack central scheme, CT EM solver)
+# NEW (2026-12-04): REGEN2d (IHMHD2d through v0.2) -- 2D Hall MHD with electron inertia and electron pressure
+# (CentPack central scheme, CT EM solver). Builds REGEN2d; IHMHD2d is kept as a symlink alias to it.
 # Needs MPI C++ (mpicxx, mpirun) and FFTW3 (static libfftw3.a) at $(FFTW_DIR).
 
 FFTW_DIR ?= /opt/homebrew/opt/fftw
@@ -15,7 +17,8 @@ PHYSICS = $(wildcard src/fluid/*.cc src/em/*.cc src/ohm/*.cc src/step/*.cc src/p
 
 .PHONY: all test test_helmholtz test_energy regress clean FORCE
 
-all: IHMHD2d
+# ORIGINAL (v0.2): all: IHMHD2d
+all: REGEN2d IHMHD2d
 
 # NEW (2026-12-03): .srclist holds the source file list and is rewritten only when the list changes, so a moved,
 # added or deleted source forces a relink (a git mv keeps the old mtime, which make alone does not notice).
@@ -25,9 +28,16 @@ SRCLIST := $(sort $(CORE) $(PHYSICS) src/main.cc $(wildcard include/*.h))
 
 # ORIGINAL (pre-2026-12-03):
 # IHMHD2d: $(CORE) $(PHYSICS) src/main.cc $(wildcard include/*.h)
-IHMHD2d: $(CORE) $(PHYSICS) src/main.cc $(wildcard include/*.h) .srclist
+# IHMHD2d: $(CORE) $(PHYSICS) src/main.cc $(wildcard include/*.h) .srclist
+#	mpicxx $(CXXFLAGS) -Iinclude/ -I$(FFTW_DIR)/include $(CORE) $(PHYSICS) src/main.cc \
+#	  $(FFTW_DIR)/lib/libfftw3.a -o IHMHD2d
+# NEW (2026-12-04): the binary is REGEN2d; IHMHD2d -> REGEN2d alias for existing scripts and run paths
+REGEN2d: $(CORE) $(PHYSICS) src/main.cc $(wildcard include/*.h) .srclist
 	mpicxx $(CXXFLAGS) -Iinclude/ -I$(FFTW_DIR)/include $(CORE) $(PHYSICS) src/main.cc \
-	  $(FFTW_DIR)/lib/libfftw3.a -o IHMHD2d
+	  $(FFTW_DIR)/lib/libfftw3.a -o REGEN2d
+
+IHMHD2d: REGEN2d
+	ln -sf REGEN2d IHMHD2d
 
 # Unit test: Helmholtz solve/apply with wall images (round-off residuals)
 tests/test_helmholtz_walls: tests/test_helmholtz_walls.cc src/ohm/electron_inertia.cc src/core/mpi/boundary_conditions.cc
@@ -57,6 +67,7 @@ test: test_helmholtz test_energy regress
 # clean:
 # 	rm -rf IHMHD2d IHMHD2d.dSYM tests/test_helmholtz_walls tests/test_energy_identities tests/*.dSYM tests/run_de0
 # NEW (2026-12-03): the d_e = 0 run directory moved to tests/local/runs/ (regress_de0.sh); .srclist stamp
+# ORIGINAL (2026-12-03): rm -rf IHMHD2d IHMHD2d.dSYM tests/... (as below, without REGEN2d)
 clean:
-	rm -rf IHMHD2d IHMHD2d.dSYM tests/test_helmholtz_walls tests/test_energy_identities tests/*.dSYM \
+	rm -rf REGEN2d REGEN2d.dSYM IHMHD2d IHMHD2d.dSYM tests/test_helmholtz_walls tests/test_energy_identities tests/*.dSYM \
 	  tests/local/runs/run_de0 .srclist

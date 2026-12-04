@@ -1,4 +1,4 @@
-"""gem_figures.py -- two GEM summary figures for IHMHD2d runs (analysis only).
+"""gem_figures.py -- two GEM summary figures for REGEN2d runs (IHMHD2d through v0.2) (analysis only).
 
 Figure 1 (--out1): total-energy drift from EDRIFT lines (left) and reconnection rate against
 reconnected flux on the rising branch (right). Figure 2 (--out2): reconnected flux against t

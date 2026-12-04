@@ -1,4 +1,4 @@
-# Electron pressure in IHMHD2d: design note
+# Electron pressure in REGEN2d (IHMHD2d through v0.2): design note
 
 Status: design only. No solver code is changed until this note is approved.
 Branch `pe`, from v0.1 (b8f3e3d).

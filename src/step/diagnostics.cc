@@ -87,7 +87,7 @@ void CENTPACK::StepCtxE::pe_diagnostics()
           if (id == 0) printf("PEWALL t %.5f wall %.15e\n", t_pe, gw); }
         if (g[0] < 0.0)
         {
-            if (id == 0) printf("IHMHD2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
+            if (id == 0) printf("REGEN2d: ion pressure p - p_e < 0 (%.3e); stopping\n", g[0]);
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
     }
