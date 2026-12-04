@@ -188,6 +188,13 @@ struct StepCtx
     void freeze_fluid();   // em_subcycle.cc
     void em_rhs(double w);   // em_subcycle.cc
     void em_stage(double a0, double a1);   // em_subcycle.cc
+    void efb_ct3(doublearray3d& T);   // energy_exchange.cc
+    void efb_snap(doublearray3d& T, bool prime);   // energy_exchange.cc
+    double efb_w(const doublearray3d& B, const doublearray3d& P, long a, long b);   // energy_exchange.cc
+    double efb_divS(const doublearray3d& B, const doublearray3d& E, long a, long b);   // energy_exchange.cc
+    double efb_JE(const doublearray3d& B, const doublearray3d& E, long a, long b);   // energy_exchange.cc
+    double efb_divG(const doublearray3d& Fd, const doublearray3d& G, long a, long b);   // energy_exchange.cc
+    double efb_wd(const doublearray3d& Bd, const doublearray3d& P, const doublearray3d& B, const doublearray3d& Cd, long a, long b);   // energy_exchange.cc
     // @MEMBERS@
 };
 }
