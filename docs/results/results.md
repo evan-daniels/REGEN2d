@@ -4,6 +4,38 @@ All runs except the 2x GEM run were made with the IHMHD2d binary at this commit'
 10 ranks unless noted); see the GEM section for the 2x run.
 The run output is not in the repository; the numbers below are taken from it.
 
+## Summary: electron pressure on branch `pe` (2026-12-03)
+
+**Verified.**
+- **Energy.** Total energy is conserved to machine precision, including the electron-pressure terms, Hall transport
+  and the conducting-wall treatment. The compensated sum (`ETOT17 Etot_c`) changes by 1–3e-16 over full GEM runs to
+  t = 40 (8000+ steps). The ~3e-16 per step drift seen earlier was round-off in the diagnostic's plain sum, and it
+  predates the pe work.
+- **Entropy.** The electron entropy budget closes to round-off: ΔS = Δsrc + Δwall, with |residual| ≤ 2e-11 in the
+  GEM runs and ≤ 3e-12 in the benchmarks, and nneg = 0. Electron entropy crosses the conducting walls with the
+  wall-face Hall current (`docs/pe_design.md` §10.1a), and the energy it carries heats the wall-row ions.
+- **Bit-identical.** With the new physics off, results stay bit-identical to v0.1 (regress_de0, regress_de02).
+- **Benchmark A, two-temperature shock tube.** L1 order 0.94–1.15, and the post-shock p_e plateau is within 1e-4 of
+  the electron adiabat.
+- **Benchmark B, heating partition.** Closed-form heating errors are ≤ 6e-4 at N = 128, at order 2.1–2.6, and the
+  f_eH split is linear to 1e-9. Known property: the upwind EM dissipation heats ions unevenly; the spread converges.
+- **Benchmark C, battery at a shock.** The control case has B_z = 0 exactly, the result is linear in a, and within
+  2.9 % of linear in d_i. The shock-generated amplitude still changes by about 1 % per doubling of resolution.
+
+**GEM finding.** Hall-MHD GEM reconnection (d_e = 0.2) depends on how the hyper-resistive heat is split between
+electrons and ions:
+- At η_H = 3e-3, ΔΦ(30) differs by 40 % between f_eH = 1 and 0.17.
+- At η_H = 1e-3, it differs by 12 % (26 % at t = 40).
+- The dissipation budget shows why the sensitivity shrinks: total heat is the same, and resolved hyper-resistive heat
+  is partly replaced by grid dissipation, which goes to ions whatever f_eH is. The split, and so the sensitivity,
+  depends on resolution at these parameters.
+
+**Remaining.**
+- Validation against published two-fluid or kinetic results (reconnection rate, T_e/T_i in the exhaust).
+- A magnetogenesis problem: battery-generated field from zero, against analytic growth.
+- A resolution study of the GEM heat split.
+- The battery tracer (§10.2, deferred).
+
 ## Regression and unit tests (`make test`)
 
 | test | result |
@@ -296,7 +328,8 @@ step, about what a random walk with that scatter gives. The scatter grows about 
 ## GEM pair at η_H = 1e-3 (2026-12-03)
 
 Same GEM setup as the §9.2 pair (d_e = 0.2, T_e/T_i = 0.2, Ohmic heat to electrons), with η_H = 1e-3 instead of
-1e-4. f_eH = 1 and 0.17, to t = 40, build 4622ec3 (§10.1a walls, `PEWALL`), 10 ranks, `EDRIFT=1 PE_BAT=1`.
+3e-3. (Corrected 2026-12-03: this section first said 1e-4. The §9.2 pair used η_H = 3e-3, as its input files and the
+setup line of the heat-split finding state.) f_eH = 1 and 0.17, to t = 40, build 4622ec3 (§10.1a walls, `PEWALL`), 10 ranks, `EDRIFT=1 PE_BAT=1`.
 
 | | f_eH = 0.17 | f_eH = 1 |
 |---|---|---|
@@ -308,7 +341,36 @@ Same GEM setup as the §9.2 pair (d_e = 0.2, T_e/T_i = 0.2, Ohmic heat to electr
 
 - **Split sensitivity, η_H = 1e-3:** ΔΦ(30) differs by 12 % (2.40 against 2.15), and ΔΦ(40) by 26 %. The peak rate
   differs by 1 %.
-- **At η_H = 1e-4:** ΔΦ(30) differed by 40 % and the peak rate by 18 %. Both runs here reconnect earlier and faster
-  than at η_H = 1e-4.
+- **At η_H = 3e-3:** ΔΦ(30) differed by 40 % and the peak rate by 18 %. Both runs here reconnect earlier and faster
+  than at η_H = 3e-3.
 - **Mirror symmetry:** the u_y mirror error stays ≤ 1.7e-12 in the f_eH = 0.17 run. In the f_eH = 1 run it reaches
   1.4e-9 at t = 40.
+
+**Dissipation budget by channel, t = 0 to 40** (`tools/pe_dissipation.py`). Channels and where Formulation B sends
+their heat:
+- **Ohmic** (resolved ηJ²): all to electrons.
+- **Hyper** (resolved η_H|∇J|²): a fraction f_eH to electrons, the rest to ions.
+- **EM upwind** (field-energy loss − Ohmic − Hyper − Lorentz work): all to ions.
+- **Fluid** (Lorentz work − ΔW_kin + ∫∫p∇·v, kinetic energy lost to the fluid scheme): all to ions.
+
+The EM-upwind residual also holds the reversible J·E_pe exchange, which is not separated here. The fluid channel uses
+∫p∇·v from the output frames every 0.5 time units, so it is an estimate.
+
+| η_H, f_eH | Ohmic | Hyper | EM upwind | fluid | total | to electrons | to ions | electron share |
+|---|---|---|---|---|---|---|---|---|
+| 3e-3, 1 | 8.47 (39 %) | 12.37 (57 %) | 0.03 (0 %) | 0.88 (4 %) | 21.74 | 20.84 | 0.90 | 96 % |
+| 3e-3, 0.17 | 8.31 (36 %) | 12.54 (54 %) | 0.84 (4 %) | 1.35 (6 %) | 23.05 | 10.45 | 12.60 | 45 % |
+| 1e-3, 1 | 9.52 (44 %) | 7.76 (36 %) | 1.82 (8 %) | 2.40 (11 %) | 21.50 | 17.29 | 4.21 | 80 % |
+| 1e-3, 0.17 | 9.31 (40 %) | 8.10 (35 %) | 2.56 (11 %) | 3.23 (14 %) | 23.21 | 10.69 | 12.52 | 46 % |
+
+**Why the split matters less at η_H = 1e-3: the channels substitute for each other.**
+- **Total heat barely changes:** 21.5–23.2 in all four runs.
+- **Less hyper-resistive heat:** about 37 % less (12.4–12.5 → 7.8–8.1).
+- **The numerical channels take up the difference.** EM upwind plus fluid grows from 0.9–2.2 (4–10 %) to 4.2–5.8
+  (20–25 %), and that heat goes to ions whatever f_eH is.
+- **Effect on the split.** The f_eH-controlled part, (1 − 0.17) × Hyper, falls from 10.4 to 6.4–6.7. The f_eH = 1
+  run's ion heat rises from 0.9 to 4.2. The gap in electron share between f_eH = 1 and 0.17 narrows from 51 to 34
+  percentage points.
+- **Answer:** both effects, and they are the same effect. The resolved hyper-resistive dissipation that f_eH
+  controls is partly replaced by grid dissipation, which always goes to ions. The heat split, and with it the
+  sensitivity, is therefore resolution-dependent at these parameters.
