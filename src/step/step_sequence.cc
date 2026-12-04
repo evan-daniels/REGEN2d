@@ -34,7 +34,9 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+// NEW (2026-12-03): + step_state.h
 #include "centpack_2d_SD2.h"
+#include "step_state.h"
 #include <cstdlib>
 #include <sys/stat.h>   // NEW (2026-11-29): mkdir for PE_BAT
 #include <cstdio>
@@ -56,7 +58,9 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     const double& alpha, const doublearray1d& parameters, const double& dt_fluid,
     doublearray1d& diss, const int& id, const int& p)
 {
+    // NEW (2026-12-03): StepState
     using namespace std;
+    static StepState step_state;   // the persistent state (was 23 function statics)
 
     long j, k, l, J, K, L;
     J = un.getIndex1Size() - 4;
@@ -86,7 +90,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     // NEW (2026-11-06): c_whistler_inertia, parameters(9), d_e > 0 only (default 0.5 when par_count < 10)
     const double c_wi   = (de > 0.0) ? ((n_par > 9) ? parameters(9) : 0.5) : 0.0;
     {
-        static bool told = false;
+        // ORIGINAL (v0.2):
+        // static bool told = false;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        bool& told = step_state.told;
         if (!told && id == 0)
         {
             if (c_whistler_removed != 0.0)
@@ -160,9 +167,16 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
 
     // NEW (2026-10-31): electron inertia state, persistent across calls (B is frozen during the
     // fluid step, so B' carries over). Built from B on the first call with d_e > 0.
-    static doublearray3d *Bp1 = 0, *Bp2 = 0, *Bpz = 0, *Bz_tmp = 0, *un_p = 0;
-    static doublearray3d *Bp_N = 0, *Bp_S = 0, *Bp_E = 0, *Bp_W = 0, *Jd_N = 0, *Jd_S = 0, *Jd_E = 0, *Jd_W = 0;
-    static double hx = 0.0, hy = 0.0;
+    // ORIGINAL (v0.2):
+    // static doublearray3d *Bp1 = 0, *Bp2 = 0, *Bpz = 0, *Bz_tmp = 0, *un_p = 0;
+    // static doublearray3d *Bp_N = 0, *Bp_S = 0, *Bp_E = 0, *Bp_W = 0, *Jd_N = 0, *Jd_S = 0, *Jd_E = 0, *Jd_W = 0;
+    // static double hx = 0.0, hy = 0.0;
+    // NEW (2026-12-03): contents in StepState (step_state.h), same names
+    doublearray3d *&Bp1 = step_state.Bp1, *&Bp2 = step_state.Bp2, *&Bpz = step_state.Bpz, *&Bz_tmp = step_state.Bz_tmp,
+                  *&un_p = step_state.un_p;
+    doublearray3d *&Bp_N = step_state.Bp_N, *&Bp_S = step_state.Bp_S, *&Bp_E = step_state.Bp_E, *&Bp_W = step_state.Bp_W,
+                  *&Jd_N = step_state.Jd_N, *&Jd_S = step_state.Jd_S, *&Jd_E = step_state.Jd_E, *&Jd_W = step_state.Jd_W;
+    double &hx = step_state.hx, &hy = step_state.hy;
     if (de > 0.0 && Bp1 == 0)
     {
         // uniform mesh required by the FFT solve
@@ -201,15 +215,26 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     }
 
     // NEW (2026-11-20): electron-pressure edge field (frozen with rho, v during an EM half step), face J and rates
-    static doublearray3d *Epe = 0;
-    static double pe_src_cum = 0.0;   // NEW (2026-11-21): cumulative sum of the entropy source x dA (rank-local)
-    static double pe_wall_cum = 0.0;  // NEW (2026-12-03): cumulative n s_e change from the Hall transport x dA (rank-local);
-                                      // the interior faces telescope (x periodic), so this is the flux through the y walls
-    static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
-    static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
-    static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
-    static bool pe_nobat = false;               // NEW (2026-12-01): PE_NOBAT twin runs
-    static doublearray2d *eHq0 = 0, *eHf = 0;  // NEW (2026-11-29): design 9.2 (see efb_substep)
+    // ORIGINAL (v0.2):
+    // static doublearray3d *Epe = 0;
+    // static double pe_src_cum = 0.0;   // NEW (2026-11-21): cumulative sum of the entropy source x dA (rank-local)
+    // static double pe_wall_cum = 0.0;  // NEW (2026-12-03): cumulative n s_e change from the Hall transport x dA (rank-local);
+    // // the interior faces telescope (x periodic), so this is the flux through the y walls
+    // static long pe_src_neg = 0;       // cells where the source was negative (must stay 0)
+    // static doublearray2d *PJx = 0, *PJy = 0, *Prs = 0, *Pre = 0, *eQe = 0;
+    // static doublearray2d *eDH = 0, *eDs = 0;   // NEW (2026-11-24): hyper-resistive energy flux divergence for e_f (design 3.1)
+    // static bool pe_nobat = false;               // NEW (2026-12-01): PE_NOBAT twin runs
+    // static doublearray2d *eHq0 = 0, *eHf = 0;  // NEW (2026-11-29): design 9.2 (see efb_substep)
+    // NEW (2026-12-03): contents in StepState (step_state.h), same names
+    doublearray3d *&Epe = step_state.Epe;
+    double &pe_src_cum = step_state.pe_src_cum;     // cumulative sum of the entropy source x dA (rank-local)
+    double &pe_wall_cum = step_state.pe_wall_cum;   // cumulative n s_e change from the Hall transport x dA (y walls)
+    long &pe_src_neg = step_state.pe_src_neg;       // cells where the source was negative (must stay 0)
+    doublearray2d *&PJx = step_state.PJx, *&PJy = step_state.PJy, *&Prs = step_state.Prs, *&Pre = step_state.Pre,
+                  *&eQe = step_state.eQe;
+    doublearray2d *&eDH = step_state.eDH, *&eDs = step_state.eDs;
+    bool &pe_nobat = step_state.pe_nobat;
+    doublearray2d *&eHq0 = step_state.eHq0, *&eHf = step_state.eHf;
     const double gam_e = parameters(0);
     if (pe_on && Epe == 0)
     {
@@ -464,12 +489,28 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     //     Q - [dt sum b_i A(J_i.E_i) + R_RK], R_RK = -(dw - dt sum b_i wdot_i), wdot_i = A[1/2(bdot.B'_i + B_i.Bdot'_i)].
     //   EFB_LOG=1 (environment): per fluid step, an EFB line with sum Q, sum dt b J.E, sum R_RK (x dA).
     // ------------------------------------------------------------------------
-    static const long efb_check = getenv("EFB_CHECK") ? atol(getenv("EFB_CHECK")) : 0;
-    static const bool efb_log = getenv("EFB_LOG") != 0 || efb_check > 0;
-    static long efb_nsub = 0;
-    static double efb_sQ = 0.0, efb_sJE = 0.0, efb_sR = 0.0;      // rank-local, this fluid step
-    static doublearray3d *eE = 0, *eB0 = 0, *eBs = 0, *eBps = 0, *eBd = 0, *eCd = 0, *eT = 0, *eZ = 0;
-    static doublearray2d *eDiv = 0, *eW0 = 0, *eQ = 0, *eJE = 0, *eWd = 0;
+    // ORIGINAL (v0.2):
+    // static const long efb_check = getenv("EFB_CHECK") ? atol(getenv("EFB_CHECK")) : 0;
+    // static const bool efb_log = getenv("EFB_LOG") != 0 || efb_check > 0;
+    // static long efb_nsub = 0;
+    // static double efb_sQ = 0.0, efb_sJE = 0.0, efb_sR = 0.0;      // rank-local, this fluid step
+    // static doublearray3d *eE = 0, *eB0 = 0, *eBs = 0, *eBps = 0, *eBd = 0, *eCd = 0, *eT = 0, *eZ = 0;
+    // static doublearray2d *eDiv = 0, *eW0 = 0, *eQ = 0, *eJE = 0, *eWd = 0;
+    // NEW (2026-12-03): contents in StepState (step_state.h), same names
+    if (!step_state.efb_env_read)   // read once, on the first call (as the static const initializers did)
+    {
+        step_state.efb_check = getenv("EFB_CHECK") ? atol(getenv("EFB_CHECK")) : 0;
+        step_state.efb_log = getenv("EFB_LOG") != 0 || step_state.efb_check > 0;
+        step_state.efb_env_read = true;
+    }
+    const long &efb_check = step_state.efb_check;
+    const bool &efb_log = step_state.efb_log;
+    long &efb_nsub = step_state.efb_nsub;
+    double &efb_sQ = step_state.efb_sQ, &efb_sJE = step_state.efb_sJE, &efb_sR = step_state.efb_sR;   // rank-local, this fluid step
+    doublearray3d *&eE = step_state.eE, *&eB0 = step_state.eB0, *&eBs = step_state.eBs, *&eBps = step_state.eBps,
+                  *&eBd = step_state.eBd, *&eCd = step_state.eCd, *&eT = step_state.eT, *&eZ = step_state.eZ;
+    doublearray2d *&eDiv = step_state.eDiv, *&eW0 = step_state.eW0, *&eQ = step_state.eQ, *&eJE = step_state.eJE,
+                  *&eWd = step_state.eWd;
     if (efb && eE == 0)
     {
         doublearray3d** a3[8] = {&eE, &eB0, &eBs, &eBps, &eBd, &eCd, &eT, &eZ};
@@ -893,7 +934,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         boundary_conditions(un, parameters, id, p); };
     // electron-inertia stress -div T_e, T_e = d_e^2 (J J - 1/2 |J|^2 I), compact J (C^T B) averaged to the fluid
     // faces; B is frozen in the fluid step, so one evaluation serves both Heun stages (x dt_fluid)
-    static doublearray3d *eDm = 0;
+    // ORIGINAL (v0.2):
+    // static doublearray3d *eDm = 0;
+    // NEW (2026-12-03): contents in StepState (step_state.h), same names
+    doublearray3d *&eDm = step_state.eDm;
     if (efb && eDm == 0) eDm = new doublearray3d(J+4, K+4, 3);
     auto efb_stress = [&]() {
         efb_snap(*eT, false);
@@ -1034,7 +1078,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
     {
         double a[3] = {efb_sQ, efb_sJE, efb_sR}, g[3];
         MPI_Allreduce(a, g, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        static double t_e = 0.0; t_e += dt_fluid;
+        // ORIGINAL (v0.2):
+        // static double t_e = 0.0; t_e += dt_fluid;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        double& t_e = step_state.t_e; t_e += dt_fluid;
         if (id == 0) printf("EFB t %.5f Q %+.9e JE %+.9e RRK %+.9e\n", t_e, g[0], g[1], g[2]);
         efb_sQ = efb_sJE = efb_sR = 0.0;
     }
@@ -1053,7 +1100,10 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
             mn[0] = std::min(mn[0], pt - pe); mn[1] = std::min(mn[1], pe);
         }
         MPI_Allreduce(mn, g, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
-        static double t_pe = 0.0; t_pe += dt_fluid;
+        // ORIGINAL (v0.2):
+        // static double t_pe = 0.0; t_pe += dt_fluid;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        double& t_pe = step_state.t_pe; t_pe += dt_fluid;
         // ORIGINAL (2026-11-20):
         // if (id == 0) printf("PE t %.5f min_pi %.6e min_pe %.6e\n", t_pe, g[0], g[1]);
         // NEW (2026-11-21): + S = sum n s_e dA, the cumulative heating source and the count of negative sources
@@ -1082,11 +1132,17 @@ void CENTPACK::evolution_2d_SD2(doublearray3d& un, doublearray3d& B1_xf, doublea
         }
         l2[0] = ef; l2[1] = eb;
         MPI_Allreduce(l2, g2, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        static double t_ed = 0.0; t_ed += dt_fluid;
+        // ORIGINAL (v0.2):
+        // static double t_ed = 0.0; t_ed += dt_fluid;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        double& t_ed = step_state.t_ed; t_ed += dt_fluid;
         if (id == 0) printf("EDRIFT t %.5f Ef %.12e EB %.12e Etot %.12e\n", t_ed, g2[0], g2[1], g2[0] + g2[1]);
         // NEW (2026-12-02): the same total at full precision, with the fluid step number (separate line so parsers of
         // the EDRIFT line are unaffected)
-        static long n_ed = 0; n_ed++;
+        // ORIGINAL (v0.2):
+        // static long n_ed = 0; n_ed++;
+        // NEW (2026-12-03): contents in StepState (step_state.h), same names
+        long& n_ed = step_state.n_ed; n_ed++;
         // ORIGINAL (2026-12-02):
         // if (id == 0) printf("ETOT17 step %ld t %.17e Etot %.17e\n", n_ed, t_ed, g2[0] + g2[1]);
         // NEW (2026-12-03): + the same total with compensated (Neumaier) summation per rank, the rank partials gathered
