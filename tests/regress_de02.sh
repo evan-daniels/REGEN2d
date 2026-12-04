@@ -44,4 +44,6 @@ for d in new new12; do
   done
   [ $fail -eq 0 ] && echo "PASS $d: bit-identical to v0.1 at d_e = 0.2 ($n field files, energy_log, $(wc -l < "$R/v01/canon.txt") dt/EM/EDRIFT lines)"
 done
+# NEW (2026-12-04): the run output is removed after a PASS (kept on FAIL for debugging)
+[ $fail -eq 0 ] && rm -rf "$R"
 exit $fail

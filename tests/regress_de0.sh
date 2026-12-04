@@ -44,4 +44,6 @@ for f in $(cd "$REF" && find . -path './*_files/*' -type f | sort); do
   n=$((n+1)); cmp -s "$f" "$REF/$f" || { echo "FAIL: $f differs"; fail=1; }
 done
 if [ $fail -eq 0 ]; then echo "PASS: d_e = 0 bit-identical to CentPackL MHD2d ($n field files, energy_log, $(wc -l < steps.txt) step lines)"; fi
+# NEW (2026-12-04): the run output is removed after a PASS (kept on FAIL for debugging)
+cd "$T"; [ $fail -eq 0 ] && rm -rf "$RUN"
 exit $fail

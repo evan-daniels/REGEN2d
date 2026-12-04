@@ -49,5 +49,7 @@ for c in gem:10 p9:10 p10:4; do
   done
   [ $f -eq 0 ] && echo "PASS $name: bit-identical to v0.2 ($n output files, energy_log, $(wc -l < "$R/$name/v02/canon.txt") log lines)"
   [ $f -eq 0 ] || fail=1
+  # NEW (2026-12-04): this case's run output is removed after a PASS (kept on FAIL for debugging)
+  [ $f -eq 0 ] && rm -rf "$R/$name"
 done
 exit $fail

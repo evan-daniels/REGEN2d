@@ -70,4 +70,9 @@ print(f"solver 4 ranks vs 1 rank (N = 128): max relative difference {d:.2e}")
 ok = ok and d < 1e-12
 print("solver part:", "PASS" if ok else "FAIL"); sys.exit(0 if ok else 1)
 PY
-python3 "$T/../tools/pe_hall_consistency.py" --mms
+# ORIGINAL (pre-2026-12-04):
+# python3 "$T/../tools/pe_hall_consistency.py" --mms
+# NEW (2026-12-04): the run output is removed after a PASS (kept on FAIL for debugging)
+python3 "$T/../tools/pe_hall_consistency.py" --mms; st=$?
+[ $st -eq 0 ] && rm -rf "$W"
+exit $st
