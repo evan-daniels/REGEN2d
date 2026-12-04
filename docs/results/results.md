@@ -12,7 +12,7 @@ The run output is not in the repository; the numbers below are taken from it.
   t = 40 (8000+ steps). The ~3e-16 per step drift seen earlier was round-off in the diagnostic's plain sum, and it
   predates the pe work.
 - **Entropy.** The electron entropy budget closes to round-off: ΔS = Δsrc + Δwall, with |residual| ≤ 2e-11 in the
-  GEM runs and ≤ 3e-12 in the benchmarks, and nneg = 0. Electron entropy crosses the conducting walls with the
+  GEM runs and ≤ 3.4e-12 in the benchmarks, and nneg = 0. Electron entropy crosses the conducting walls with the
   wall-face Hall current (`docs/pe_design.md` §10.1a), and the energy it carries heats the wall-row ions.
 - **Bit-identical.** With the new physics off, results stay bit-identical to v0.1 (regress_de0, regress_de02).
 - **Benchmark A, two-temperature shock tube.** L1 order 0.94–1.15, and the post-shock p_e plateau is within 1e-4 of
