@@ -122,13 +122,15 @@ namespace CENTPACK
 	
 	void write_mesh(const doublearray1d& x, const doublearray1d& y, const int& id, const int& p);
 	
-	void resistivity_step(doublearray3d& un, const doublearray1d& dx_cell,
-                      const doublearray1d& dy_cell, double dt,
-                      const doublearray1d& parameters);
-
-	void hall_step(doublearray3d& un, const doublearray1d& dx_cell,
-               const doublearray1d& dy_cell, double dt,
-               const doublearray1d& parameters);
+	// ORIGINAL (pre-2026-12-03): defined in src/physics/resistivity.cc, never called
+	// void resistivity_step(doublearray3d& un, const doublearray1d& dx_cell,
+	//                   const doublearray1d& dy_cell, double dt,
+	//                   const doublearray1d& parameters);
+	//
+	// void hall_step(doublearray3d& un, const doublearray1d& dx_cell,
+	//            const doublearray1d& dy_cell, double dt,
+	//            const doublearray1d& parameters);
+	// NEW (2026-12-03): resistivity.cc removed (dead code, docs/regen_layout.md); recover it from tag v0.2
 }
 
 #endif
