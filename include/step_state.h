@@ -42,5 +42,153 @@ struct StepState
     double t_ed = 0.0;
     long n_ed = 0;
 };
+
+// NEW (2026-12-03): StepCtx -- the context of one call of evolution_2d_SD2 for the code moved out of it.
+// References, under the same names, to the arguments, the prologue constants, the per-call arrays (still
+// allocated in evolution_2d_SD2, in the v0.2 order) and the StepState fields, so that each former lambda
+// is a member function with its body unchanged. Built by brace-initialization in the member order.
+struct StepCtx
+{
+    doublearray3d& un;
+    doublearray3d& B1_xf;
+    doublearray3d& B2_yf;
+    const doublearray1d& lambda;
+    const doublearray1d& mu;
+    const doublearray1d& dx_cell;
+    const doublearray1d& dx_interface;
+    const doublearray1d& dy_cell;
+    const doublearray1d& dy_interface;
+    const double& alpha;
+    const doublearray1d& parameters;
+    const double& dt_fluid;
+    doublearray1d& diss;
+    const int& id;
+    const int& p;
+    long& j;
+    long& k;
+    long& l;
+    long& J;
+    long& K;
+    long& L;
+    const double& eta;
+    const double& di;
+    const long& n_par;
+    const double& s_B;
+    const double& s_Bz;
+    const double& eta_H;
+    const bool& walls;
+    const int& yw_J;
+    const int& yw_Bx;
+    const int& yw_By;
+    const double& de;
+    const double& c_wi;
+    const double& Te_Ti;
+    const double& f_eH;
+    const bool& pe_on;
+    const bool& efb;
+    doublearray3d*& efb_edge;
+    const int& hz_x;
+    const int& hz_y;
+    const int& hz_z;
+    const double& cfl_em;
+    const int& n_fluid;
+    const int (&fluid_comp)[6];
+    doublearray3d& u_N;
+    doublearray3d& u_S;
+    doublearray3d& u_E;
+    doublearray3d& u_W;
+    doublearray3d& C0;
+    doublearray3d& C1;
+    doublearray2d& rho_N;
+    doublearray2d& rho_S;
+    doublearray2d& rho_E;
+    doublearray2d& rho_W;
+    doublearray3d& v_N;
+    doublearray3d& v_S;
+    doublearray3d& v_E;
+    doublearray3d& v_W;
+    doublearray3d& Jc;
+    doublearray3d& B_N;
+    doublearray3d& B_S;
+    doublearray3d& B_E;
+    doublearray3d& B_W;
+    doublearray3d& J_N;
+    doublearray3d& J_S;
+    doublearray3d& J_E;
+    doublearray3d& J_W;
+    doublearray3d& E_N;
+    doublearray3d& E_S;
+    doublearray3d& E_E;
+    doublearray3d& E_W;
+    doublearray2d& Cx_em;
+    doublearray2d& Cy_em;
+    doublearray2d& Cz_em;
+    doublearray1d& lambda_em;
+    doublearray1d& mu_em;
+    doublearray1d& u_cell;
+    doublearray2d& Bx0;
+    doublearray2d& By0;
+    doublearray2d& Bz0;
+    doublearray3d& E_hyper;
+    double& t_em;
+    double& dt_em;
+    const double& gam_e;
+    doublearray3d*& Bp1;
+    doublearray3d*& Bp2;
+    doublearray3d*& Bpz;
+    doublearray3d*& Bz_tmp;
+    doublearray3d*& un_p;
+    doublearray3d*& Bp_N;
+    doublearray3d*& Bp_S;
+    doublearray3d*& Bp_E;
+    doublearray3d*& Bp_W;
+    doublearray3d*& Jd_N;
+    doublearray3d*& Jd_S;
+    doublearray3d*& Jd_E;
+    doublearray3d*& Jd_W;
+    double& hx;
+    double& hy;
+    doublearray3d*& Epe;
+    double& pe_src_cum;
+    double& pe_wall_cum;
+    long& pe_src_neg;
+    doublearray2d*& PJx;
+    doublearray2d*& PJy;
+    doublearray2d*& Prs;
+    doublearray2d*& Pre;
+    doublearray2d*& eQe;
+    doublearray2d*& eDH;
+    doublearray2d*& eDs;
+    bool& pe_nobat;
+    doublearray2d*& eHq0;
+    doublearray2d*& eHf;
+    const long& efb_check;
+    const bool& efb_log;
+    long& efb_nsub;
+    double& efb_sQ;
+    double& efb_sJE;
+    double& efb_sR;
+    doublearray3d*& eE;
+    doublearray3d*& eB0;
+    doublearray3d*& eBs;
+    doublearray3d*& eBps;
+    doublearray3d*& eBd;
+    doublearray3d*& eCd;
+    doublearray3d*& eT;
+    doublearray3d*& eZ;
+    doublearray2d*& eDiv;
+    doublearray2d*& eW0;
+    doublearray2d*& eQ;
+    doublearray2d*& eJE;
+    doublearray2d*& eWd;
+    doublearray3d*& eDm;
+    const int efb_yw[3];
+    // member functions (former lambdas of evolution_2d_SD2), by file
+    void compute_J();   // em_subcycle.cc
+    void freeze_fluid();   // em_subcycle.cc
+    void em_rhs(double w);   // em_subcycle.cc
+    void em_stage(double a0, double a1);   // em_subcycle.cc
+    // @MEMBERS@
+};
 }
 #endif
