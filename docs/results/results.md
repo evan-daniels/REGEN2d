@@ -27,8 +27,13 @@ electrons and ions:
 - At η_H = 3e-3, ΔΦ(30) differs by 40 % between f_eH = 1 and 0.17.
 - At η_H = 1e-3, it differs by 12 % (26 % at t = 40).
 - The dissipation budget shows why the sensitivity shrinks: total heat is the same, and resolved hyper-resistive heat
-  is partly replaced by grid dissipation, which goes to ions whatever f_eH is. The split, and so the sensitivity,
-  depends on resolution at these parameters.
+  is partly replaced by grid dissipation, which goes to ions whatever f_eH is. Grid dissipation (EM upwind plus
+  fluid) is 8–10 % of the heat at η_H = 3e-3 and 21–25 % at 1e-3. The split, and so the sensitivity, depends on
+  resolution at these parameters.
+- The reversible exchange J·E_pe is separated out: −0.08 to −0.91, at most 4 % of the heat, with ≈ 1 % frame-cadence
+  error.
+- Open item: the electron energy check misses by 0.2–0.6 (1–3 % of ΔW_e), 1.4–3.7 times the cadence estimate.
+  Likely causes are the frame-based p_e∇·v and numerical mixing of n s_e in the fluid step.
 
 **Remaining.**
 - Validation against published two-fluid or kinetic results (reconnection rate, T_e/T_i in the exhaust).
@@ -346,31 +351,63 @@ setup line of the heat-split finding state.) f_eH = 1 and 0.17, to t = 40, build
 - **Mirror symmetry:** the u_y mirror error stays ≤ 1.7e-12 in the f_eH = 0.17 run. In the f_eH = 1 run it reaches
   1.4e-9 at t = 40.
 
-**Dissipation budget by channel, t = 0 to 40** (`tools/pe_dissipation.py`). Channels and where Formulation B sends
-their heat:
+**Dissipation budget by channel, t = 0 to 40** (`tools/pe_dissipation.py`; revised 2026-12-03 to separate J·E_pe).
+Channels and where Formulation B sends their heat:
 - **Ohmic** (resolved ηJ²): all to electrons.
 - **Hyper** (resolved η_H|∇J|²): a fraction f_eH to electrons, the rest to ions.
-- **EM upwind** (field-energy loss − Ohmic − Hyper − Lorentz work): all to ions.
+- **J·E_pe** (reversible exchange between field and fluid through the electron-pressure field; not heat). It is
+  ∫ Σ A[J^c·E_pe] dA dt plus the §10.1 wall Poynting work. E_pe, J^c and the edge-to-cell average A[·] replicate the
+  solver's `pe_hall_stage` (which calls `pe_face_current`), evaluated on the saved frames.
+- **EM upwind** (field-energy loss − Ohmic − Hyper − Lorentz work − J·E_pe): all to ions.
 - **Fluid** (Lorentz work − ΔW_kin + ∫∫p∇·v, kinetic energy lost to the fluid scheme): all to ions.
 
-The EM-upwind residual also holds the reversible J·E_pe exchange, which is not separated here. The fluid channel uses
-∫p∇·v from the output frames every 0.5 time units, so it is an estimate.
+| η_H, f_eH | Ohmic | Hyper | J·E_pe (reversible) | EM upwind | fluid | total heat | electron share |
+|---|---|---|---|---|---|---|---|
+| 3e-3, 1 | 8.47 (37 %) | 12.37 (55 %) | −0.91 | 0.93 (4 %) | 0.88 (4 %) | 22.65 | 92 % |
+| 3e-3, 0.17 | 8.31 (36 %) | 12.54 (54 %) | −0.18 | 1.02 (4 %) | 1.35 (6 %) | 23.23 | 45 % |
+| 1e-3, 1 | 9.52 (43 %) | 7.76 (35 %) | −0.52 | 2.34 (11 %) | 2.40 (11 %) | 22.02 | 79 % |
+| 1e-3, 0.17 | 9.31 (40 %) | 8.10 (35 %) | −0.08 | 2.64 (11 %) | 3.23 (14 %) | 23.28 | 46 % |
 
-| η_H, f_eH | Ohmic | Hyper | EM upwind | fluid | total | to electrons | to ions | electron share |
-|---|---|---|---|---|---|---|---|---|
-| 3e-3, 1 | 8.47 (39 %) | 12.37 (57 %) | 0.03 (0 %) | 0.88 (4 %) | 21.74 | 20.84 | 0.90 | 96 % |
-| 3e-3, 0.17 | 8.31 (36 %) | 12.54 (54 %) | 0.84 (4 %) | 1.35 (6 %) | 23.05 | 10.45 | 12.60 | 45 % |
-| 1e-3, 1 | 9.52 (44 %) | 7.76 (36 %) | 1.82 (8 %) | 2.40 (11 %) | 21.50 | 17.29 | 4.21 | 80 % |
-| 1e-3, 0.17 | 9.31 (40 %) | 8.10 (35 %) | 2.56 (11 %) | 3.23 (14 %) | 23.21 | 10.69 | 12.52 | 46 % |
+**J·E_pe.**
+- It is negative in all four runs: net work goes from the electron pressure into the field.
+- Size: −0.08 to −0.91, at most 4 % of the heat.
+- The wall Poynting part is ≤ 0.004.
+- Frame cadence: the frames are 0.5 apart. Computing from every other frame changes J·E_pe by at most 0.007, so the
+  cadence error is about 1 % of the term.
+- Replica check: Σ Ref = 0 to 1e-16 of Σ|φRq| per frame. That confirms the replica reproduces the solver's booking.
+
+**Effect on the first version of this table.** The first version left J·E_pe inside the EM-upwind channel. In the
+f_eH = 1 run at η_H = 3e-3 it hid most of the upwind heat: 0.03 then, 0.93 now. The true upwind channel is positive
+in all four runs.
+
+**Electron-energy check: misses the cadence error.** The check is
+ΔW_e = Ohmic + f_eH Hyper + ∫Σ φRq − ∫∫p_e∇·v, where Σ φRq is the Hall transport term. It equals J·E_pe, because
+Σ Ref = 0. The prediction exceeds the measured ΔW_e:
+
+| η_H, f_eH | measured ΔW_e | predicted | difference | change from every other frame |
+|---|---|---|---|---|
+| 3e-3, 1 | 31.34 | 31.57 | 0.23 | 0.17 |
+| 3e-3, 0.17 | 16.28 | 16.62 | 0.34 | 0.13 |
+| 1e-3, 1 | 23.11 | 23.72 | 0.61 | 0.18 |
+| 1e-3, 0.17 | 14.84 | 15.43 | 0.59 | 0.16 |
+
+The difference is 1.4–3.7 times the cadence estimate, so it is not only cadence error. The J·E_pe part closes
+exactly (Σ Ref = 0), so the gap is in the fluid-step terms. Two likely contributions, not separated without new runs:
+- **p_e∇·v on frames.** It is computed from cell-centred frames with centred differences, not from the scheme's
+  flux form.
+- **Numerical mixing of n s_e.** The fluid scheme's numerical diffusion of n s_e changes Σ φ n s_e. With φ convex in
+  n, this removes electron energy, which goes to the ions. That would be an unaccounted electron-to-ion channel of
+  about 1–3 % of the electron heating.
 
 **Why the split matters less at η_H = 1e-3: the channels substitute for each other.**
-- **Total heat barely changes:** 21.5–23.2 in all four runs.
-- **Less hyper-resistive heat:** about 37 % less (12.4–12.5 → 7.8–8.1).
-- **The numerical channels take up the difference.** EM upwind plus fluid grows from 0.9–2.2 (4–10 %) to 4.2–5.8
-  (20–25 %), and that heat goes to ions whatever f_eH is.
+- **Total heat barely changes:** 22.0–23.3 in all four runs.
+- **Less hyper-resistive heat:** about 36 % less (12.4–12.5 → 7.8–8.1).
+- **The numerical channels take up the difference.** EM upwind plus fluid grows from 1.8–2.4 (8–10 %) to 4.7–5.9
+  (21–25 %), and that heat goes to ions whatever f_eH is.
 - **Effect on the split.** The f_eH-controlled part, (1 − 0.17) × Hyper, falls from 10.4 to 6.4–6.7. The f_eH = 1
-  run's ion heat rises from 0.9 to 4.2. The gap in electron share between f_eH = 1 and 0.17 narrows from 51 to 34
+  run's ion heat rises from 1.8 to 4.7. The gap in electron share between f_eH = 1 and 0.17 narrows from 47 to 33
   percentage points.
 - **Answer:** both effects, and they are the same effect. The resolved hyper-resistive dissipation that f_eH
   controls is partly replaced by grid dissipation, which always goes to ions. The heat split, and with it the
-  sensitivity, is therefore resolution-dependent at these parameters.
+  sensitivity, is therefore resolution-dependent at these parameters. J·E_pe is reversible and small, and it does
+  not change this.
