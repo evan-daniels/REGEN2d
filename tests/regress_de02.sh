@@ -5,8 +5,14 @@
 set -e
 NP=${1:-10}
 T=$(cd "$(dirname "$0")" && pwd)
-R=$T/run_de02
-[ -x "$T/IHMHD2d_v01" ] || { echo "missing tests/IHMHD2d_v01 (git archive v0.1 | tar -x; make)"; exit 2; }
+# ORIGINAL (pre-2026-12-03):
+# R=$T/run_de02
+# [ -x "$T/IHMHD2d_v01" ] || { echo "missing tests/IHMHD2d_v01 (git archive v0.1 | tar -x; make)"; exit 2; }
+# NEW (2026-12-03): reference binary and run directory in the ignored ${REGEN_REF:-tests/local} (docs/regen_layout.md 6)
+REF=${REGEN_REF:-$T/local}
+V01=$REF/bin/IHMHD2d_v01
+R=$REF/runs/run_de02
+[ -x "$V01" ] || { echo "missing $V01 (git archive v0.1 | tar -x; make)"; exit 2; }
 if pgrep -fl mpirun > /dev/null; then echo "regress_de02: another mpirun is running"; exit 2; fi
 rm -rf "$R"; mkdir -p "$R"
 mk() {   # dir, par_count
@@ -18,7 +24,8 @@ mk() {   # dir, par_count
 }
 mk v01 10; mk new 10; mk new12 12
 for d in v01 new new12; do
-  b=$T/../IHMHD2d; [ $d = v01 ] && b=$T/IHMHD2d_v01
+  # ORIGINAL (pre-2026-12-03): b=$T/../IHMHD2d; [ $d = v01 ] && b=$T/IHMHD2d_v01
+  b=$T/../IHMHD2d; [ $d = v01 ] && b=$V01
   (cd "$R/$d" && EDRIFT=1 mpirun -np "$NP" "$b" < /dev/null > run.log 2>&1)
 done
 # ORIGINAL (2026-11-20):

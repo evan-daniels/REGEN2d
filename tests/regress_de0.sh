@@ -10,12 +10,15 @@ set -e
 NP=${1:-10}
 T=$(cd "$(dirname "$0")" && pwd)
 REF=$T/reference
-RUN=$T/run_de0
+# ORIGINAL (pre-2026-12-03): RUN=$T/run_de0
+# NEW (2026-12-03): run directories live in the ignored ${REGEN_REF:-tests/local} (docs/regen_layout.md 6)
+RUN=${REGEN_REF:-$T/local}/runs/run_de0
 rm -rf "$RUN"; mkdir -p "$RUN"
 for s in b1 b2 b3 mesh p rho t u1 u2 u3; do mkdir -p "$RUN/${s}_files"; done
 cp "$REF/input" "$RUN/input"
 cd "$RUN"
-mpirun -np "$NP" ../../IHMHD2d < /dev/null > run.log 2>&1
+# ORIGINAL (pre-2026-12-03): mpirun -np "$NP" ../../IHMHD2d < /dev/null > run.log 2>&1
+mpirun -np "$NP" "$T/../IHMHD2d" < /dev/null > run.log 2>&1
 grep -o 'dt=[^,]*' run.log > steps.txt || true
 grep 'EM sub-steps' run.log >> steps.txt || true
 fail=0

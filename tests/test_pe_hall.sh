@@ -18,7 +18,9 @@
 T=$(cd "$(dirname "$0")" && pwd)
 BIN=$T/../IHMHD2d
 if pgrep -fl mpirun > /dev/null; then echo "test_pe_hall: another mpirun is running"; exit 2; fi
-W=$T/run_pe_hall; rm -rf "$W"; mkdir -p "$W"
+# ORIGINAL (pre-2026-12-03): W=$T/run_pe_hall; rm -rf "$W"; mkdir -p "$W"
+# NEW (2026-12-03): run directory in the ignored ${REGEN_REF:-tests/local} (docs/regen_layout.md 6)
+W=${REGEN_REF:-$T/local}/runs/run_pe_hall; rm -rf "$W"; mkdir -p "$W"
 run() {   # N NP
   d=$W/N$1_np$2; mkdir -p "$d"; for s in b1 b2 b3 mesh p pe rho t u1 u2 u3; do mkdir -p "$d/${s}_files"; done
   python3 "$T/pe_input.py" "$d/input" J=$(($1 / $2)) K=$1 problem=7 tf=1 dt=1 Te_Ti=1.0
