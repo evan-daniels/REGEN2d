@@ -39,7 +39,7 @@ Tested on macOS (Apple Silicon) with Apple clang 14 and MPICH.
 make                                  # builds ./REGEN2d (and the alias ./IHMHD2d -> REGEN2d)
 make FFTW_DIR=/path/to/fftw           # if FFTW is installed elsewhere
 make test                             # unit tests and the d_e = 0 regression (NP=10 ranks by default)
-tests/regress_v02.sh                  # electron pressure on, against the v0.2 binary (see Validation)
+tests/regress_v02.sh                  # electron pressure on, against the v0.2 binary (see Verification)
 ```
 
 ## Running
@@ -109,7 +109,7 @@ Diagnostics are printed to stdout and don't change the solution:
 `tools/gem_load.py` loads a run directory in Python. `tools/gem_figures.py` and `tools/mirror_check.py` make the
 GEM figures and the x → −x symmetry check.
 
-## Validation
+## Verification
 
 The full numbers are in [docs/results/results.md](docs/results/results.md).
 
@@ -128,7 +128,7 @@ The full numbers are in [docs/results/results.md](docs/results/results.md).
   256 (errors 1.7e-2, 1.9e-3, 1.7e-4). See [decay_ratio.png](docs/results/decay_ratio.png).
 - **Whistler dispersion**: second-order convergence to the inertia-limited branch, with a maximum relative error of
   2.8e-3 at N = 400. See [whistler_dispersion.png](docs/results/whistler_dispersion.png).
-- **GEM reconnection** (d_e = 0.2, η_H = 1e-4) at ½x, 1x and 2x resolution: total energy constant (drift 0), and
+- **GEM reconnection** (d_e = 0.2, η_H = 1e-4) at ½x, 1x and 2x resolution: total energy conserved to round-off (~1e-16 relative), and
   similar reconnected flux and peak rates (0.260, 0.294, 0.276). See
   [gem_energy_rate.png](docs/results/gem_energy_rate.png) and [gem_flux_mirror.png](docs/results/gem_flux_mirror.png),
   and results.md for the x → −x symmetry discussion.
@@ -153,6 +153,14 @@ docs/            design notes; docs/results/ holds the verification results and 
 ```
 
 The layout, and where each v0.2 file went, is described in [docs/regen_layout.md](docs/regen_layout.md).
+
+## Known limitations
+
+- Not yet validated against published GEM results with electron pressure.
+- Slow magnetosonic waves show a k²-dependent error at high wavenumber (under investigation).
+- The electron/ion heating split in GEM depends on resolution at small η_H
+  (see results.md).
+- No heat conduction or Nernst effect.
 
 ## Author
 
