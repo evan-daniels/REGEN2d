@@ -1,12 +1,18 @@
 #!/bin/sh
-# regress_de02.sh [NP] -- electron pressure off: IHMHD2d against the v0.1 binary (tests/IHMHD2d_v01, built from b8f3e3d)
+# regress_de02.sh [NP] -- electron pressure off: REGEN2d against the v0.1 binary (tests/IHMHD2d_v01, built from b8f3e3d)
 # on samples/input_gem_1x (d_e = 0.2, eta_H = 1e-4) to t = 1, and the same input with par_count = 12, Te_Ti = 0.
 # Requires bit-for-bit equality of every field file, energy_log.txt, the canonical dt / EM sub-step lines and EDRIFT.
 set -e
 NP=${1:-10}
 T=$(cd "$(dirname "$0")" && pwd)
-R=$T/run_de02
-[ -x "$T/IHMHD2d_v01" ] || { echo "missing tests/IHMHD2d_v01 (git archive v0.1 | tar -x; make)"; exit 2; }
+# ORIGINAL (pre-2026-12-03):
+# R=$T/run_de02
+# [ -x "$T/IHMHD2d_v01" ] || { echo "missing tests/IHMHD2d_v01 (git archive v0.1 | tar -x; make)"; exit 2; }
+# NEW (2026-12-03): reference binary and run directory in the ignored ${REGEN_REF:-tests/local} (docs/regen_layout.md 6)
+REF=${REGEN_REF:-$T/local}
+V01=$REF/bin/IHMHD2d_v01
+R=$REF/runs/run_de02
+[ -x "$V01" ] || { echo "missing $V01 (git archive v0.1 | tar -x; make)"; exit 2; }
 if pgrep -fl mpirun > /dev/null; then echo "regress_de02: another mpirun is running"; exit 2; fi
 rm -rf "$R"; mkdir -p "$R"
 mk() {   # dir, par_count
@@ -18,7 +24,8 @@ mk() {   # dir, par_count
 }
 mk v01 10; mk new 10; mk new12 12
 for d in v01 new new12; do
-  b=$T/../IHMHD2d; [ $d = v01 ] && b=$T/IHMHD2d_v01
+  # ORIGINAL (pre-2026-12-03): b=$T/../IHMHD2d; [ $d = v01 ] && b=$T/IHMHD2d_v01
+  b=$T/../IHMHD2d; [ $d = v01 ] && b=$V01
   (cd "$R/$d" && EDRIFT=1 mpirun -np "$NP" "$b" < /dev/null > run.log 2>&1)
 done
 # ORIGINAL (2026-11-20):
@@ -37,4 +44,6 @@ for d in new new12; do
   done
   [ $fail -eq 0 ] && echo "PASS $d: bit-identical to v0.1 at d_e = 0.2 ($n field files, energy_log, $(wc -l < "$R/v01/canon.txt") dt/EM/EDRIFT lines)"
 done
+# NEW (2026-12-04): the run output is removed after a PASS (kept on FAIL for debugging)
+[ $fail -eq 0 ] && rm -rf "$R"
 exit $fail

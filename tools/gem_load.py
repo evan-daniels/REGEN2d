@@ -1,4 +1,4 @@
-"""Shared loaders and diagnostics for IHMHD2d (CentPack-format) runs.
+"""Shared loaders and diagnostics for REGEN2d (CentPack-format) runs.
 
 CentPack layout: <run>/{b1,b2,b3,rho,u1,u2,u3,p}_files/<v>_pNNN_FFF, one file per
 rank per frame, J rows (x) by K columns (y). The rank count is taken from

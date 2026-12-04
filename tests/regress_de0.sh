@@ -1,5 +1,5 @@
 #!/bin/sh
-# regress_de0.sh [NP] -- d_e = 0 regression of IHMHD2d against tests/reference/ (CentPackL MHD2d, e2626bb, c_whistler = 0).
+# regress_de0.sh [NP] -- d_e = 0 regression of REGEN2d against tests/reference/ (CentPackL MHD2d, e2626bb, c_whistler = 0).
 # Runs GEM 1x (tests/reference/input, d_e = 0, t_final 1) on NP ranks (default 10; the reference was made on 10)
 # and requires bit-for-bit equality of:
 #   - the per-step time steps and EM sub-step counts (run.log),
@@ -10,12 +10,15 @@ set -e
 NP=${1:-10}
 T=$(cd "$(dirname "$0")" && pwd)
 REF=$T/reference
-RUN=$T/run_de0
+# ORIGINAL (pre-2026-12-03): RUN=$T/run_de0
+# NEW (2026-12-03): run directories live in the ignored ${REGEN_REF:-tests/local} (docs/regen_layout.md 6)
+RUN=${REGEN_REF:-$T/local}/runs/run_de0
 rm -rf "$RUN"; mkdir -p "$RUN"
 for s in b1 b2 b3 mesh p rho t u1 u2 u3; do mkdir -p "$RUN/${s}_files"; done
 cp "$REF/input" "$RUN/input"
 cd "$RUN"
-mpirun -np "$NP" ../../IHMHD2d < /dev/null > run.log 2>&1
+# ORIGINAL (pre-2026-12-03): mpirun -np "$NP" ../../IHMHD2d < /dev/null > run.log 2>&1
+mpirun -np "$NP" "$T/../IHMHD2d" < /dev/null > run.log 2>&1
 grep -o 'dt=[^,]*' run.log > steps.txt || true
 grep 'EM sub-steps' run.log >> steps.txt || true
 fail=0
@@ -41,4 +44,6 @@ for f in $(cd "$REF" && find . -path './*_files/*' -type f | sort); do
   n=$((n+1)); cmp -s "$f" "$REF/$f" || { echo "FAIL: $f differs"; fail=1; }
 done
 if [ $fail -eq 0 ]; then echo "PASS: d_e = 0 bit-identical to CentPackL MHD2d ($n field files, energy_log, $(wc -l < steps.txt) step lines)"; fi
+# NEW (2026-12-04): the run output is removed after a PASS (kept on FAIL for debugging)
+cd "$T"; [ $fail -eq 0 ] && rm -rf "$RUN"
 exit $fail

@@ -16,7 +16,7 @@ void CENTPACK::run_info_2d(double& dt, double& sum_t, long& J, long& K, double& 
 	OutFile<<"grid size = "<< p*J <<" x "<< K << endl;
 	OutFile<<"CFL = "<< cfl <<endl;
 	OutFile<<"Number of processors: "<< p <<endl;
-	// NEW (2026-11-06): scheme settings (IHMHD2d)
+	// NEW (2026-11-06): scheme settings (REGEN2d)
 	{
 		const long n = parameters.getIndex1Size();
 		const double de = (n > 8) ? parameters(8) : 0.0;

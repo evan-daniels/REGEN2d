@@ -18,7 +18,9 @@
 T=$(cd "$(dirname "$0")" && pwd)
 BIN=$T/../IHMHD2d
 if pgrep -fl mpirun > /dev/null; then echo "test_pe_hall: another mpirun is running"; exit 2; fi
-W=$T/run_pe_hall; rm -rf "$W"; mkdir -p "$W"
+# ORIGINAL (pre-2026-12-03): W=$T/run_pe_hall; rm -rf "$W"; mkdir -p "$W"
+# NEW (2026-12-03): run directory in the ignored ${REGEN_REF:-tests/local} (docs/regen_layout.md 6)
+W=${REGEN_REF:-$T/local}/runs/run_pe_hall; rm -rf "$W"; mkdir -p "$W"
 run() {   # N NP
   d=$W/N$1_np$2; mkdir -p "$d"; for s in b1 b2 b3 mesh p pe rho t u1 u2 u3; do mkdir -p "$d/${s}_files"; done
   python3 "$T/pe_input.py" "$d/input" J=$(($1 / $2)) K=$1 problem=7 tf=1 dt=1 Te_Ti=1.0
@@ -68,4 +70,9 @@ print(f"solver 4 ranks vs 1 rank (N = 128): max relative difference {d:.2e}")
 ok = ok and d < 1e-12
 print("solver part:", "PASS" if ok else "FAIL"); sys.exit(0 if ok else 1)
 PY
-python3 "$T/../tools/pe_hall_consistency.py" --mms
+# ORIGINAL (pre-2026-12-04):
+# python3 "$T/../tools/pe_hall_consistency.py" --mms
+# NEW (2026-12-04): the run output is removed after a PASS (kept on FAIL for debugging)
+python3 "$T/../tools/pe_hall_consistency.py" --mms; st=$?
+[ $st -eq 0 ] && rm -rf "$W"
+exit $st

@@ -18,3 +18,7 @@ __pycache__/
 *.pyc
 .DS_Store
 tests/run_pe_hall/
+# local regression references and run directories (docs/regen_layout.md 6)
+tests/local/
+.srclist
+REGEN2d
